@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 
 const SKRIPT = readFileSync(new URL('../src/widget/lifehubWidget.js', import.meta.url), 'utf8')
 
-function iphone(opt: { erinnerungen?: any[]; aufgaben?: any[]; netz?: boolean; tippen?: string; erledigtFehler?: string; ohneZugriff?: boolean } = {}) {
+function iphone(opt: { erinnerungen?: any[]; aufgaben?: any[]; netz?: boolean; tippen?: string; erledigtFehler?: string; ohneZugriff?: boolean; familie?: string } = {}) {
   const server: any[] = (opt.aufgaben ?? []).map((a) => ({ zeit: null, teile: null, dringend: false, ...a }))
   const gerufen: any[] = []
   const dateien = new Map<string, string>()
@@ -66,7 +66,7 @@ function iphone(opt: { erinnerungen?: any[]; aufgaben?: any[]; netz?: boolean; t
     Alert: class { addAction() {} async presentAlert() { return 0 } }, 
     URLScheme: { forRunningScript: () => 'scriptable:///run/LifeHub' },
     args: { queryParameters: opt.tippen ? { erledigt: opt.tippen } : {} },
-    config: { runsInWidget: !opt.tippen, runsInApp: !!opt.tippen, widgetFamily: 'large' },
+    config: { runsInWidget: !opt.tippen, runsInApp: !!opt.tippen, widgetFamily: opt.familie ?? 'large' },
     Script: { setWidget: (w: any) => { gesetzt = w }, complete: () => { fertig = true } },
   }
   const lauf = async () => {
@@ -83,7 +83,7 @@ describe('Widget', () => {
     const i = iphone({ aufgaben: [{ id: 'a', titel: 'Einkaufen', zeit: '17:30' }, { id: 'b', titel: 'Wäsche' }] })
     await i.lauf()
     expect(i.widget).not.toBeNull()
-    expect(i.texte).toEqual(expect.arrayContaining(['Donnerstag', '03.12.  ·  Frühschicht', 'Zahnarzt  ·  los 00:00', '2 offen', '17:30 Einkaufen', 'Wäsche']))
+    expect(i.texte).toEqual(expect.arrayContaining(['Donnerstag', '03.12.  ·  Frühschicht', 'Zahnarzt  ·  los 00:00', '2', '17:30 Einkaufen', 'Wäsche']))
     expect(i.adressen).toContain('scriptable:///run/LifeHub?erledigt=a')
   })
   it('führt nie nach Safari – dort ist LifeHub nicht angemeldet', async () => {
@@ -111,6 +111,14 @@ describe('Widget', () => {
     const i = iphone({ aufgaben: [{ id: 'a', titel: 'Einkaufen' }], ohneZugriff: true })
     await i.lauf()
     expect(i.texte).toContain('Einkaufen')
+  })
+  it('hat für jede Größe einen Inhalt, auch auf dem Sperrbildschirm', async () => {
+    for (const familie of ['small', 'medium', 'large', 'extraLarge', 'accessoryRectangular', 'accessoryCircular', 'accessoryInline']) {
+      const i = iphone({ aufgaben: [{ id: 'a', titel: 'Einkaufen' }], familie })
+      await i.lauf()
+      expect(i.texte.length, familie).toBeGreaterThan(0)
+      expect(i.texte.every((x) => typeof x === 'string' && x !== 'undefined'), familie).toBe(true)
+    }
   })
 })
 

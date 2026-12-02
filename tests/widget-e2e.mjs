@@ -37,6 +37,15 @@ function tagDaten(aufgaben, gesamt = aufgaben.length) {
 const VOLL = () => [aufgabe('a', 'Einkaufen', { zeit: '17:30' }), aufgabe('b', 'Wäsche waschen'),
   aufgabe('c', 'Steuer abgeben', { dringend: true }), aufgabe('d', 'Dehnung'), aufgabe('e', 'Teile drucken', { teile: '1/4' })]
 
+/** hell, dunkel – oder klar: iOS macht jede Farbe weiß und behält nur die Deckkraft. */
+let MODUS = 'hell'
+function farbe(c) {
+  if (!c) return 'none'
+  const n = parseInt(c.h.slice(1), 16)
+  const [r, g, b] = MODUS === 'klar' ? [255, 255, 255] : [n >> 16, (n >> 8) & 255, n & 255]
+  return `rgba(${r},${g},${b},${c.a})`
+}
+
 /** Scriptable nachgebaut: liefert die erzeugte Seite und eine Zeichnung des Widgets. */
 async function laufe(daten, { familie = 'large', imWidget = false } = {}) {
   let html = null, widget = null
@@ -53,7 +62,7 @@ async function laufe(daten, { familie = 'large', imWidget = false } = {}) {
     Calendar: { findOrCreateForReminders: async () => { throw new Error('kein Zugriff') } }, Reminder: class {},
     FileManager: { local: () => ({ documentsDirectory: () => '', joinPath: (a, b) => b, writeString() {}, fileExists: () => false }) },
     ListWidget: function () { return stapel('spalte') },
-    Color: class { constructor(h) { this.h = h } static dynamic(a) { return a } },
+    Color: class { constructor(h, a = 1) { this.h = h; this.a = a } static dynamic(a, b) { return b && MODUS !== 'hell' ? b : a } },
     Font: { systemFont: (g) => ({ g }), boldSystemFont: (g) => ({ g, fett: true }) },
     Size: class { constructor(b, h) { this.b = b; this.h = h } },
     SFSymbol: { named: (n) => ({ applyFont() {}, image: n }) },
@@ -68,14 +77,14 @@ async function laufe(daten, { familie = 'large', imWidget = false } = {}) {
 }
 function zeichne(w, b, h) {
   const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;')
-  const z = { 'calendar': '▦', circle: '○', 'checkmark.circle.fill': '●' }
+  const z = { calendar: '▦', 'exclamationmark.circle': '◉', circle: '○', 'checkmark.circle': '◎' }
   const teil = (k) => {
-    if (k.text !== undefined) return `<span style="font:${k.font.fett ? 700 : 400} ${k.font.g}px system-ui;color:${k.textColor.h};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;min-height:${Math.round(k.font.g * 1.22)}px">${esc(k.text)}</span>`
-    if (k.bild) return `<span style="color:${k.tintColor.h};font-size:${k.imageSize.h + 3}px;line-height:1;width:${k.imageSize.b}px">${z[k.bild]}</span>`
+    if (k.text !== undefined) return `<span style="font:${k.font.fett ? 700 : 400} ${k.font.g}px system-ui;color:${farbe(k.textColor)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;min-height:${Math.round(k.font.g * 1.22)}px">${esc(k.text)}</span>`
+    if (k.bild) return `<span style="color:${farbe(k.tintColor)};font-size:${k.imageSize.h + 3}px;line-height:1;width:${k.imageSize.b}px">${z[k.bild]}</span>`
     if ('abstand' in k) return k.abstand === null ? '<i style="flex:1"></i>' : `<i style="flex:0 0 ${k.abstand}px"></i>`
     return kasten(k)
   }
-  const kasten = (s, extra = '') => `<div style="display:flex;flex-direction:${s.art === 'spalte' ? 'column' : 'row'};${s.mitte ? 'align-items:center;' : ''}min-width:0;flex-shrink:0;padding:${(s.rand ?? [0, 0, 0, 0]).join('px ')}px;border-radius:${s.cornerRadius ?? 0}px;background:${s.backgroundColor?.h ?? 'none'};${extra}">${s.kinder.map(teil).join('')}</div>`
+  const kasten = (s, extra = '') => `<div style="display:flex;flex-direction:${s.art === 'spalte' ? 'column' : 'row'};${s.mitte ? 'align-items:center;' : ''}min-width:0;flex-shrink:0;padding:${(s.rand ?? [0, 0, 0, 0]).join('px ')}px;border-radius:${s.cornerRadius ?? 0}px;background:${farbe(s.backgroundColor)};${s.size ? `width:${s.size.b}px;box-sizing:border-box;` : ''}${extra}">${s.kinder.map(teil).join('')}</div>`
   return kasten(w, `width:${b}px;height:${h}px;border-radius:22px;overflow:hidden;box-sizing:border-box;margin:14px;box-shadow:0 2px 14px #0003`)
 }
 
@@ -137,29 +146,38 @@ await page.setContent((await laufe({ fehler: 'Zugang ungueltig' })).html)
 pruefe('Ein ungültiger Zugang sagt, was zu tun ist', (await page.locator('body').innerText()).includes('neues Skript'))
 
 /* ------------------------------------------------------------ Widget */
-const bilder = []
 // Termine ohne Uhrzeit zählen den ganzen Tag – so hängt die Prüfung nicht an der Uhr.
-const ENG = { ...tagDaten([...VOLL(), ...VOLL().map((a) => ({ ...a, id: a.id + '2', titel: 'Eine Aufgabe mit einem sehr langen Namen, der nicht passt' }))], 12),
-  zeitplan: ['Geburtstag', 'Feiertag', 'Urlaub', 'Messe'].map((titel) => ({ art: 'termin', titel, von: null, bis: null, los: null, ort: null })), alt: true }
-for (const [d, fam, b, h] of [[tagDaten(VOLL(), 6), 'large', 338, 354], [{ ...tagDaten([], 0), zeitplan: [] }, 'large', 338, 354],
-  [tagDaten(VOLL(), 6), 'medium', 338, 158], [tagDaten(VOLL(), 6), 'small', 158, 158],
-  // Kleinste iPhone-Maße (SE): hier muss auch der volle Tag hineinpassen.
-  [ENG, 'large', 321, 324], [ENG, 'medium', 321, 148], [ENG, 'small', 148, 148]]) {
-  const { widget } = await laufe(d, { familie: fam, imWidget: true })
-  bilder.push(zeichne(widget, b, h))
-}
+const VOLLER_TAG = { ...tagDaten([...VOLL(), ...VOLL().map((a) => ({ ...a, id: a.id + '2', titel: 'Eine Aufgabe mit einem sehr langen Namen, der nicht passt' }))], 12),
+  zeitplan: ['Geburtstag', 'Feiertag', 'Urlaub', 'Messe'].map((titel) => ({ art: 'termin', titel, von: null, bis: null, los: null, ort: null })) }
+const EINS = { ...tagDaten([aufgabe('a', 'Festgeld anlegen')], 1), zeitplan: [] }
+const LEER = { ...tagDaten([], 0), zeitplan: [] }
+// Kleinste (SE) und übliche iPhone-Maße; der Sperrbildschirm hat nur 72 Punkte Höhe.
+const GROESSEN = [['large', 338, 354], ['medium', 338, 158], ['small', 158, 158], ['large', 321, 324], ['medium', 321, 148], ['small', 148, 148],
+  ['accessoryRectangular', 160, 72], ['accessoryCircular', 72, 72]]
 const p2 = await ctx.newPage()
-await p2.setViewportSize({ width: 760, height: 1180 })
-await p2.setContent(`<body style="margin:0;background:#c9d3e0;display:flex;flex-wrap:wrap">${bilder.join('')}</body>`)
-let ueber = await p2.evaluate(() => [...document.body.children].map((e) => e.scrollHeight - e.clientHeight))
-const PASST = { 'mit Netz': { ...ENG, alt: false } }
-for (const d of Object.values(PASST)) for (const [fam, b, h] of [['large', 321, 324], ['medium', 321, 148], ['small', 148, 148]]) {
-  const { widget } = await laufe(d, { familie: fam, imWidget: true })
-  await p2.evaluate((x) => document.body.insertAdjacentHTML('beforeend', x), zeichne(widget, b, h))
+await p2.setViewportSize({ width: 1120, height: 900 })
+for (MODUS of ['hell', 'dunkel', 'klar']) {
+  let html = ''
+  for (const d of [EINS, VOLLER_TAG, LEER]) for (const [fam, b, h] of GROESSEN) {
+    const { widget } = await laufe(d, { familie: fam, imWidget: true })
+    html += zeichne(fam.startsWith('acc') ? Object.assign(widget, { rand: [0, 0, 0, 0] }) : widget, b, h)
+  }
+  await p2.setContent(`<body style="margin:0;background:${MODUS === 'hell' ? '#c9d3e0' : '#15171c'};display:flex;flex-wrap:wrap;align-content:flex-start">${html}</body>`)
+  if (MODUS === 'klar') await p2.addStyleTag({ content: 'body>div{background:rgba(255,255,255,.06)!important}' })
+  const bild = await p2.evaluate(() => {
+    const deckkraft = (c) => { const m = c.match(/[\d.]+/g); return !m ? 0 : m.length > 3 ? Number(m[3]) : 1 }
+    return {
+      ueber: [...document.body.children].map((e) => e.scrollHeight - e.clientHeight).filter((x) => x > 0).length,
+      // Ein Feld mit Text darauf: In der klaren Ansicht sind beide weiß. Lesbar
+      // bleibt das nur, wenn das Feld fast durchsichtig ist.
+      dichtesFeld: Math.max(0, ...[...document.querySelectorAll('body>div div')].filter((e) => e.innerText.trim()).map((e) => deckkraft(getComputedStyle(e).backgroundColor))),
+      blasserText: Math.min(...[...document.querySelectorAll('span')].map((e) => deckkraft(getComputedStyle(e).color))),
+    }
+  })
+  pruefe(`${MODUS}: alles passt in jede Größe`, bild.ueber === 0, `(${bild.ueber} zu hoch)`)
+  pruefe(`${MODUS}: kein Feld verdeckt seinen Text`, bild.dichtesFeld <= 0.2 && bild.blasserText >= 0.55, JSON.stringify(bild))
+  await p2.screenshot({ path: path.join(BILDER, `widget-naeherung-${MODUS}.png`), fullPage: true })
 }
-ueber = await p2.evaluate(() => [...document.body.children].map((e) => e.scrollHeight - e.clientHeight))
-pruefe('Der Inhalt passt in jede Widgetgröße', ueber.every((x) => x <= 0), JSON.stringify(ueber))
-await p2.screenshot({ path: path.join(BILDER, 'widget-naeherung.png') })
 
 await browser.close()
 console.log(`\n=== ${fehler === 0 ? 'alles bestanden' : fehler + ' fehlgeschlagen'} ===`)

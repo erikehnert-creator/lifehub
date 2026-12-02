@@ -35,7 +35,7 @@ auszuführen – ohne das bleibt die neue Spalte nur lokal vorhanden.
 
 ## Vor jedem Commit
 
-`npm test` muss grün sein (aktuell 2.226 Tests). `npx tsc --noEmit` muss fehlerfrei
+`npm test` muss grün sein (aktuell 2.227 Tests). `npx tsc --noEmit` muss fehlerfrei
 sein.
 
 Auf Eriks Rechner sind es **2.134**: `tests/turnen-vergleich-echt.test.ts` rechnet
@@ -1049,6 +1049,9 @@ Vier Regeln in `src/sync/engine.ts`, die zusammengehoeren (Tests: `tests/sync-si
 - **Jede Push-Nachricht muss eine sichtbare Mitteilung ergeben** (`public/sw.js`), sonst entzieht iOS die Erlaubnis.
 - **Aufgaben verschieben nur ueber `verschiebePatch()`.** Eine Vorlagenaufgabe ohne den Vermerk `carried_count` loescht
   die Automatik als "Tag passt nicht".
+- **Im Widget traegt nie eine Farbe die Bedeutung.** In der klaren und getoenten Darstellung macht iOS jede Farbe weiss und
+  behaelt nur die Deckkraft; ein helles Feld verschluckt dann seinen Text (passiert am 02.12.2026). `widget-e2e` prueft
+  hell, dunkel und klar. Der Sperrbildschirm hat eine eigene Aufteilung (`baueSperre`).
 - **Das Widget verweist nie auf die Web-Adresse.** iOS oeffnet sie im Browser statt in der App auf dem Home-Bildschirm;
   dort ist niemand angemeldet.
 - **Das Widget hakt nur ab, es oeffnet nie wieder** (`hakeAb`). Das Skript `src/widget/lifehubWidget.js` enthaelt nie
