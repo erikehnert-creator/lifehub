@@ -615,14 +615,20 @@ describe('Heute und Planner sagen dasselbe', () => {
     // Quelltextprüfung, weil die Bildschirme React-Bauteile sind: Wer Aufgaben
     // eines Tages zeigt, nimmt die gemeinsame Fachlogik – keine zweite,
     // leicht abweichende Rechnung.
-    const dateien = [
-      'src/screens/Today.tsx',
-      'src/screens/planner/DayView.tsx',
-      'src/screens/planner/WeekView.tsx',
+    // Seit dem 02.12.2026 holen Heute, Tag und Woche ihre Aufgaben über
+    // tagesplan() (core/tagesplan.ts). Der muss tasksForDay() nehmen, und jeder
+    // Bildschirm muss den Plan nehmen.
+    const dateien: [string, RegExp][] = [
+      ['src/core/tagesplan.ts', /tasksForDay\s*\(/],
+      ['src/ui/tagesplan.tsx', /tagesplan\s*\(/],
+      ['src/screens/Today.tsx', /<TagesplanKarte\b/],
+      ['src/screens/planner/DayView.tsx', /<TagesplanKarte\b/],
+      ['src/screens/planner/WeekView.tsx', /tagesplan\s*\(/],
+      ['src/screens/Calendar.tsx', /tasksForDay\s*\(/],
     ]
-    for (const datei of dateien) {
+    for (const [datei, muss] of dateien) {
       const text = readFileSync(new URL(`../${datei}`, import.meta.url), 'utf8')
-      expect(text, `${datei} nimmt tasksForDay()`).toMatch(/tasksForDay\s*\(/)
+      expect(text, `${datei} nimmt die gemeinsame Rechnung`).toMatch(muss)
       expect(text, `${datei} filtert Aufgaben selbst nach scheduled_on`)
         .not.toMatch(/data\.tasks[\s\S]{0,140}?\.filter\([\s\S]{0,140}?scheduled_on\s*===/)
     }

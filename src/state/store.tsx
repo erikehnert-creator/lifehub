@@ -35,6 +35,7 @@ import type {
 import { uuidv7, shortId } from '../core/ids'
 import { todayString } from '../core/dates'
 import type { LayoutPref } from '../core/layout'
+import { ERINNERUNG_STANDARD, type ErinnerungsRegeln } from '../core/erinnerungen'
 
 /* ----------------------------------------------------------- Einstellungen */
 
@@ -68,6 +69,8 @@ export interface AppSettings {
   carry_over_tasks: boolean
   /** Aufgaben aus Vorlagen von selbst einplanen (vier Wochen im Voraus). */
   auto_plan_templates: boolean
+  /** Mitteilungen: wann Termine und Aufgaben sich melden (core/erinnerungen.ts). */
+  erinnerungen: ErinnerungsRegeln
   /**
    * Wie weit der FatSecret-Import zurueck schon durch ist.
    *
@@ -98,6 +101,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   auto_book_recurring: true,
   carry_over_tasks: true,
   auto_plan_templates: true,
+  erinnerungen: ERINNERUNG_STANDARD,
   fatsecret_import: LEERER_STAND,
 }
 

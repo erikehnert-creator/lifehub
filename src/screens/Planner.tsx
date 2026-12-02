@@ -5,9 +5,10 @@
  * und leben deshalb im selben Bereich. Die Ansichten liegen je in einer
  * eigenen Datei unter `planner/`.
  *
- * Zwei Reiter fassen je zwei frühere zusammen: „Aufgaben" ist Inbox und Alle
- * mit einem Filter davor, „Einrichten" sind Vorlagen und Arbeitsplan. Die
- * alten Adressen bleiben gültig – automatik-e2e öffnet /plan/vorlagen.
+ * „Einrichten" sind Vorlagen und Arbeitsplan. Die früheren Adressen (inbox,
+ * alle, vorlagen, arbeit, monat) bleiben gültig – automatik-e2e öffnet
+ * /plan/vorlagen. `?tag=2026-12-03` öffnet einen bestimmten Tag; dorthin
+ * führen Mitteilungen und „Demnächst".
  */
 import { useState } from 'react'
 import { Tabs, Segment } from '../ui/components'
@@ -15,15 +16,14 @@ import { useData } from '../state/store'
 import { CalendarView } from './Calendar'
 import { DayView } from './planner/DayView'
 import { WeekView } from './planner/WeekView'
-import { InboxView, AllTasksView } from './planner/TaskLists'
+import { AllTasksView } from './planner/TaskLists'
 import { TemplatesView } from './planner/TemplatesView'
 import { WorkView } from './planner/WorkView'
 
-export { TaskRow } from './planner/TaskRow'
 export { TaskEditor, EventEditor } from './planner/TaskEditor'
 
-export function PlannerScreen({ sub, navigate, openQuickAdd }: {
-  sub: string; navigate: (r: string) => void; openQuickAdd: (kind?: any) => void
+export function PlannerScreen({ sub, params, navigate, openQuickAdd }: {
+  sub: string; params: Record<string, string>; navigate: (r: string) => void; openQuickAdd: (kind?: any) => void
 }) {
   const data = useData()
   const inboxCount = data.tasks.filter((t) => !t.deleted_at && t.bucket === 'inbox' && t.status === 'open').length
@@ -31,9 +31,9 @@ export function PlannerScreen({ sub, navigate, openQuickAdd }: {
     : sub === 'vorlagen' || sub === 'arbeit' ? 'einrichten'
     : sub === 'monat' ? 'kalender' : sub
   const tabs = [
-    { key: '', label: 'Heute' },
-    { key: 'kalender', label: 'Kalender' },
+    { key: '', label: 'Tag' },
     { key: 'woche', label: 'Woche' },
+    { key: 'kalender', label: 'Kalender' },
     { key: 'aufgaben', label: `Aufgaben${inboxCount ? ` (${inboxCount})` : ''}` },
     { key: 'einrichten', label: 'Einrichten' },
   ]
@@ -49,40 +49,30 @@ export function PlannerScreen({ sub, navigate, openQuickAdd }: {
         </div>
       </div>
       <Tabs tabs={tabs} active={reiter} onChange={(k) => navigate(`#/plan${k ? '/' + k : ''}`)} />
-      {reiter === '' && <DayView openQuickAdd={openQuickAdd} />}
+      {reiter === '' && <DayView key={params.tag ?? ''} startTag={params.tag} />}
       {reiter === 'kalender' && <CalendarView openQuickAdd={openQuickAdd} />}
-      {reiter === 'woche' && <WeekView />}
-      {reiter === 'aufgaben' && <AufgabenSeite openQuickAdd={openQuickAdd} startFilter={sub === 'inbox' ? 'inbox' : 'offen'} />}
+      {reiter === 'woche' && <WeekView navigate={navigate} />}
+      {reiter === 'aufgaben' && <AufgabenSeite openQuickAdd={openQuickAdd} startFilter={sub === 'alle' ? 'alle' : 'offen'} />}
       {reiter === 'einrichten' && <EinrichtenSeite start={sub === 'arbeit' ? 'arbeit' : 'vorlagen'} />}
     </div>
   )
 }
 
-/**
- * Aufgaben – eine Liste mit Filter statt zweier Reiter.
- *
- * "Inbox" (noch nicht eingeplant) und "Alle Aufgaben" waren zwei Ansichten
- * derselben Sache. Der Filter steht jetzt als Segmentschalter darüber.
- */
+/** Aufgaben – offene nach Lage gruppiert, die erledigten auf Wunsch. */
 function AufgabenSeite({ openQuickAdd, startFilter }: {
   openQuickAdd: (kind?: any) => void
-  startFilter: 'inbox' | 'offen'
+  startFilter: 'offen' | 'alle'
 }) {
-  const [filter, setFilter] = useState<'inbox' | 'offen' | 'alle'>(startFilter)
-  const data = useData()
-  const inboxCount = data.tasks.filter((x) => !x.deleted_at && x.bucket === 'inbox' && x.status === 'open').length
+  const [filter, setFilter] = useState<'offen' | 'alle'>(startFilter)
   return (
     <div className="stapel">
       <div className="row">
         <Segment label="Aufgaben filtern" value={filter} onChange={setFilter} options={[
-          { value: 'inbox', label: `Inbox${inboxCount ? ` (${inboxCount})` : ''}` },
           { value: 'offen', label: 'Offen' },
-          { value: 'alle', label: 'Alle' },
+          { value: 'alle', label: 'Mit erledigten' },
         ]} />
       </div>
-      {filter === 'inbox'
-        ? <InboxView openQuickAdd={openQuickAdd} />
-        : <AllTasksView key={filter} openQuickAdd={openQuickAdd} nurOffen={filter === 'offen'} />}
+      <AllTasksView openQuickAdd={openQuickAdd} mitErledigten={filter === 'alle'} />
     </div>
   )
 }

@@ -1891,3 +1891,97 @@ table.data tbody tr:hover { background: var(--surface-2); }
 @media (max-width: 460px) {
   .ht-inhalt-text { min-width: 0; }
 }
+
+/* ------------------------------------------------------------- Tagesplan
+   Der große Plan auf „Heute" und unter Plan → Tag. Uhrzeiten sind das größte
+   Element, Häkchen sind mit dem Daumen sicher zu treffen (44 px).          */
+.heute-plan, .plan-spalten { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.heute-plan { margin-bottom: 14px; }
+@media (max-width: 1080px) { .heute-plan, .plan-spalten { grid-template-columns: minmax(0, 1fr); } }
+.tagesplan { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 14px 16px; min-width: 0; }
+.tagesplan-kopf { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.tagesplan-titel { display: flex; align-items: baseline; gap: 9px; flex: 1; min-width: 0; flex-wrap: wrap; }
+.tagesplan-titel strong { font-size: 19px; letter-spacing: -.02em; }
+.tagesplan-titel .muted { font-size: 13.5px; }
+.tagesplan-balken { height: 6px; border-radius: 6px; background: var(--surface-3); overflow: hidden; margin-bottom: 12px; }
+.tagesplan-balken span { display: block; height: 100%; background: var(--good); border-radius: 6px; transition: width .25s ease; }
+.tagesplan-leer { padding: 8px 2px; }
+.tagesplan .termin-band { border: 0; padding: 0; margin-bottom: 8px; background: none; }
+.tagesplan .termin-zeile, .tagesplan .plan-zeile {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; min-height: 48px;
+  padding: 9px 10px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid transparent;
+}
+.tagesplan .termin-zeile:hover { border-color: var(--border-strong); }
+.tagesplan .plan-zeile { background: none; border-color: var(--border); }
+.tagesplan .plan-zeile .termin-titel { font-weight: 550; }
+.tagesplan .termin-zeit { min-width: 62px; font-size: 18px; }
+.tagesplan .plan-zeile .termin-zeit { font-size: 16.5px; }
+.termin-farbe { width: 4px; align-self: stretch; border-radius: 4px; flex: 0 0 auto; }
+.tagesplan .vorbei { opacity: .5; }
+.tagesplan .naechster { border-color: var(--accent); background: var(--accent-soft); }
+
+.todo-zeile { padding: 6px 0; gap: 10px; min-height: 48px; }
+.todo-zeile:hover { background: none; }
+.card.pad0 .todo-zeile { padding: 6px 12px; }
+.todo-zeile .checkbox { width: 27px; height: 27px; border-radius: 9px; font-size: 16px; position: relative; }
+/* Trefferfläche größer als das Kästchen, ohne dass die Zeile wächst. */
+.todo-zeile .checkbox::after { content: ''; position: absolute; inset: -9px; }
+.todo-zeile .list-title { font-size: 15.5px; white-space: normal; overflow-wrap: anywhere; }
+.todo-zeile .list-sub .pill { margin-right: 6px; }
+.todo-zeit { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 15px; flex: 0 0 auto; }
+.todo-schieben { color: var(--text-muted); min-width: 40px; min-height: 40px; justify-content: center; }
+.tagesplan .termin-band .todo-zeile { padding: 4px 4px 4px 10px; border-bottom: 0; }
+.tagesplan .termin-band .todo-zeit { min-width: 50px; font-size: 17px; }
+
+.schnell-zeile { display: flex; gap: 8px; margin-top: 10px; }
+.card > .schnell-zeile { margin-top: 0; }
+/* 16 px: darunter zoomt das iPhone beim Antippen in das Feld hinein. */
+.schnell-zeile .input { flex: 1; min-width: 0; font-size: 16px; min-height: 44px; }
+.schnell-zeile .btn { min-width: 46px; justify-content: center; }
+
+.demnaechst .list-row { padding: 10px 0; }
+.demnaechst .list-row:hover { background: none; }
+.demnaechst-tag { display: flex; flex-direction: column; align-items: center; min-width: 46px; font-size: 12px; color: var(--text-muted); line-height: 1.25; }
+.demnaechst-tag strong { color: var(--text); font-size: 14px; }
+.verschieben-ziel { justify-content: space-between; width: 100%; }
+.verschieben-datum { flex-wrap: nowrap; }
+.verschieben-datum .input { flex: 1; min-width: 0; font-size: 16px; }
+
+.tag-leiste-titel { min-width: 170px; text-align: center; }
+.tag-leiste-art { margin-left: auto; }
+.wochen-leiste { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.wochen-leiste button {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 0 6px; min-height: 76px;
+  border: 1px solid var(--border); border-radius: var(--r); background: var(--surface-1);
+}
+.wochen-leiste button.gewaehlt { border-color: var(--accent); background: var(--accent-soft); }
+.wl-name { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+.wl-zahl { font-size: 17px; font-weight: 680; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.wochen-leiste .heute .wl-zahl { color: var(--accent); }
+.wl-schicht { font-size: 12px; font-weight: 700; border-radius: 5px; padding: 0 5px; min-height: 16px; line-height: 16px; }
+.wl-info { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-2); min-height: 15px; }
+.wl-punkt { width: 6px; height: 6px; border-radius: 50%; background: var(--bereich-plan); }
+
+.woche-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; align-items: start; }
+.woche-tag { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r); padding: 11px 13px; min-width: 0; }
+.woche-tag.heute { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.woche-tag.vorbei { opacity: .72; }
+.woche-kopf { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.woche-kopf > button:first-child { text-align: left; min-height: 36px; font-size: 15px; padding: 0; }
+.woche-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; font-size: 12.5px; margin: 1px 0 6px; }
+.woche-zeile { display: flex; align-items: center; gap: 9px; min-height: 40px; font-size: 14px; }
+.woche-zeile .checkbox { width: 22px; height: 22px; position: relative; }
+.woche-zeile .checkbox::after { content: ''; position: absolute; inset: -8px; }
+.woche-zeit { font-weight: 660; font-variant-numeric: tabular-nums; font-size: 13.5px; flex: 0 0 auto; }
+.woche-titel { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; min-height: 36px; display: flex; align-items: center; }
+.woche-titel.termin { font-weight: 600; }
+.woche-zeile.done .woche-titel { text-decoration: line-through; color: var(--text-muted); }
+.mitteilung-schritte { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+@media (max-width: 820px) {
+  .tagesplan { padding: 12px; }
+  .tagesplan-kopf { margin-bottom: 8px; }
+  .tagesplan .termin-zeit { font-size: 19px; }
+  .tag-leiste-titel { min-width: 0; flex: 1; font-size: 15px; }
+  .tag-leiste-art { margin-left: 0; flex-basis: 100%; }
+  .tag-leiste-art .select { width: 100% !important; }
+}

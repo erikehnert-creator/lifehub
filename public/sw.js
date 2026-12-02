@@ -8,7 +8,7 @@
  *   - Navigationsanfragen fallen immer auf index.html zurück
  * Die Nutzdaten liegen NICHT hier, sondern in der lokalen SQLite-Datenbank.
  */
-const CACHE = 'lifehub-v6'
+const CACHE = 'lifehub-v7'
 const CORE = ['./', './index.html', './manifest.webmanifest', './sql-wasm.wasm', './sql-wasm-browser.wasm', './icon-192.png']
 
 /**
@@ -99,4 +99,31 @@ self.addEventListener('fetch', (event) => {
       return cached || network
     }),
   )
+})
+
+/* ------------------------------------------------------------ Mitteilungen */
+
+/**
+ * Jede Nachricht MUSS eine sichtbare Mitteilung ergeben - sonst entzieht iOS
+ * der App nach kurzer Zeit die Erlaubnis. Deshalb auch bei unlesbarem Inhalt.
+ */
+self.addEventListener('push', (event) => {
+  let d = {}
+  try { d = event.data ? event.data.json() : {} } catch { /* unlesbar */ }
+  event.waitUntil(self.registration.showNotification(d.titel || 'LifeHub', {
+    body: d.text || '', tag: d.kennung, icon: './icon-192.png', badge: './icon-192.png',
+    data: { ziel: typeof d.ziel === 'string' && d.ziel.startsWith('#/') ? d.ziel : '#/heute' },
+  }))
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const ziel = new URL('./index.html' + event.notification.data.ziel, self.registration.scope).href
+  event.waitUntil((async () => {
+    const fenster = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    const offen = fenster.find((f) => f.url.startsWith(self.registration.scope))
+    if (!offen) return self.clients.openWindow(ziel)
+    await offen.focus()
+    offen.postMessage({ art: 'oeffne', ziel: event.notification.data.ziel })
+  })())
 })

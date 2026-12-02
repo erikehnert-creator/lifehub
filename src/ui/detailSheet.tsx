@@ -19,6 +19,8 @@ import React from 'react'
 import { Modal, StatusPill } from './components'
 import { formatDay, formatDuration, relativeDay, todayString, weekdayLong } from '../core/dates'
 import { dringlichkeit, taskArt } from '../core/planner'
+import { ERINNERUNG_STANDARD, losfahrenUm, terminRegel, type ErinnerungsRegeln } from '../core/erinnerungen'
+import { useData } from '../state/store'
 import type { CalendarEvent, Task } from '../core/types'
 
 /* -------------------------------------------------------------- Bausteine */
@@ -126,12 +128,27 @@ export function TaskDetail({ task, onClose, onEdit, onToggle, today = todayStrin
 
 /* ----------------------------------------------------------------- Termin */
 
+function erinnerungText(e: CalendarEvent, r: ErinnerungsRegeln): string {
+  if (!r.an) return 'aus (siehe Einstellungen)'
+  const { vortag, vorlauf } = terminRegel(e, r)
+  const teile = [
+    vortag ? `am Vortag um ${r.vortagZeit}` : null,
+    vorlauf === null ? null
+      : e.all_day || !e.start_time ? `am Tag um ${r.ganztagsZeit}`
+        : vorlauf === 0 ? 'zur Startzeit'
+          : `${vorlauf} Minuten ${e.travel_minutes ? 'vor der Abfahrt' : 'vorher'}`,
+  ].filter(Boolean)
+  return teile.length ? teile.join(' und ') : 'keine'
+}
+
 export function TerminDetail({ event, onClose, onEdit, today = todayString() }: {
   event: CalendarEvent
   onClose: () => void
   onEdit: () => void
   today?: string
 }) {
+  const data = useData()
+  const regeln: ErinnerungsRegeln = { ...ERINNERUNG_STANDARD, ...data.settings.erinnerungen }
   const zeit = event.all_day
     ? 'ganztägig'
     : event.start_time
@@ -155,9 +172,10 @@ export function TerminDetail({ event, onClose, onEdit, today = todayString() }: 
         </Zeile>
         <Zeile label="Uhrzeit">{zeit}</Zeile>
         <Zeile label="Ort">{event.location}</Zeile>
-        <Zeile label="Erinnerung">
-          {event.reminder_minutes ? `${event.reminder_minutes} Minuten vorher` : null}
+        <Zeile label="Fahrzeit">
+          {event.travel_minutes ? `${event.travel_minutes} Minuten · losfahren um ${losfahrenUm(event)}` : null}
         </Zeile>
+        <Zeile label="Erinnerung">{erinnerungText(event, regeln)}</Zeile>
         <Zeile label="Wiederholung">{event.rrule ? 'wiederkehrender Termin' : null}</Zeile>
         <Zeile label="Herkunft">{event.source && event.source !== 'local' ? event.source : null}</Zeile>
       </div>

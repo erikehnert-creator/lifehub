@@ -3,10 +3,9 @@
  *
  * Die Seite beantwortet eine Frage: Was steht heute an? In dieser Reihenfolge:
  *
- *   Termine          als eigenes Band ganz oben (ein verpasster Termin ist der
- *                    teuerste Fehler dieser Seite)
- *   Aufgaben         was heute zu erledigen ist
- *   Tag              Schicht, freie Zeit, Feiertag
+ *   Tagesplan        groß und immer ganz oben: Schicht, Termine und To-dos mit
+ *                    Uhrzeit der Reihe nach, dann die übrigen zum Abhaken
+ *   Demnächst        morgen und die nächsten Termine
  *   Training         was heute geplant ist, sonst wann zuletzt
  *   Ernährung        Fortschritt zum Tagesziel, dazu Schlaf und Gewicht
  *   Geld             eine Zeile: verfügbar, Monatsende, nächste Zahlung
@@ -31,7 +30,6 @@ import {
 } from '../core/finance'
 import { formatMoney, formatNumber } from '../core/money'
 import { todayString, formatDay, monthOf, weekdayLong, addDays, formatDuration, holidaysForState, relativeDay, uhrzeitAusIso } from '../core/dates'
-import { tasksForDay, computeCapacity, isOverdue, toggleTaskPatch, progressPatch } from '../core/planner'
 import { generateFinanceDayChecklist, financeChecklistRoute } from '../core/financeDay'
 import { dayValue, targetFor, evaluateZone, dailySeries, formatMetricValue } from '../core/metrics'
 import { darfBewerten, fortschrittProzent } from '../core/tagesfortschritt'
@@ -39,17 +37,12 @@ import { generateInsights, STATISTICAL_DISCLAIMER } from '../core/insights'
 import { goalProgress } from '../core/goals'
 import { currentValueForGoal } from './goalHelpers'
 import { nextOccurrence } from '../core/recurrence'
-import { termineAmTag } from '../core/termine'
-import { TaskEditor } from './Planner'
-import { TerminEditor } from './Calendar'
-import { TaskDetail, TerminDetail } from '../ui/detailSheet'
+import { TagesplanKarte, Demnaechst } from '../ui/tagesplan'
 import { Icon, BEREICH_FARBE } from '../ui/icons'
 import { useAutomatikMeldungen, automatikMeldungVerwerfen } from '../state/meldungen'
-import type { CalendarEvent, Metric, Task } from '../core/types'
+import type { Metric } from '../core/types'
 
 const CARD_DEFS: LayoutCardDef[] = [
-  { id: 'aufgaben', title: 'Aufgaben heute' },
-  { id: 'tag', title: 'Dein Tag' },
   { id: 'training', title: 'Training' },
   { id: 'gesundheit', title: 'Ernährung & Gesundheit' },
   { id: 'geld', title: 'Geld' },
@@ -64,14 +57,12 @@ const CARD_DEFS: LayoutCardDef[] = [
 
 /**
  * Die alte Heute-Seite hatte dreizehn feiner geschnittene Karten. „Ernährung"
- * und „Schlaf & Gewicht" sind heute eine Karte, „Termine" ist als Band aus
- * den sortierbaren Karten herausgewandert und deshalb ohne Nachfolger.
+ * und „Schlaf & Gewicht" sind heute eine Karte. „Termine", „Aufgaben" und „Dein
+ * Tag" stecken im Tagesplan, der fest oben steht – deshalb ohne Nachfolger.
  */
 const HEUTE_UMZUG = {
   von: 'heute',
   karten: {
-    aufgaben: 'aufgaben',
-    dein_tag: 'tag',
     training: 'training',
     ernaehrung: 'gesundheit',
     schlaf_gewicht: 'gesundheit',
@@ -97,11 +88,6 @@ export function TodayScreen({ navigate, openQuickAdd }: { navigate: (r: string) 
 
   const assignment = data.dayAssignments.find((a) => !a.deleted_at && a.day === today) ?? null
   const dayType = assignment ? data.dayTypes.find((t) => t.id === assignment.day_type_id) ?? null : null
-  const capacity = useMemo(
-    () => computeCapacity(today, assignment, dayType, data.timeBlocks, data.tasks, data.events, data.settings.sleep_hours ?? 8),
-    [today, assignment, dayType, data.timeBlocks, data.tasks, data.events, data.settings],
-  )
-
   // Dieselbe gemischte Prognose wie auf Finanzen/Übersicht – ein Blick auf
   // beide Seiten soll dieselbe Zahl zeigen, nicht zwei verschiedene Rechnungen.
   const offeneEinnahmen = useMemo(
@@ -113,12 +99,6 @@ export function TodayScreen({ navigate, openQuickAdd }: { navigate: (r: string) 
     [data.transactions, month, today, offeneEinnahmen],
   )
   const ampel = useMemo(() => forecastStatus(forecast), [forecast])
-
-  const todayTasks = useMemo(() => tasksForDay(data.tasks, today), [data.tasks, today])
-  const openTasks = todayTasks.filter((t) => t.status !== 'done')
-  // Wiederholungen und mehrtägige Termine zählen mit – dieselbe Rechnung wie im Kalender.
-  const todayEvents = useMemo(() => termineAmTag(data.events, today).map((v) => v.event), [data.events, today])
-  const todayEventsSorted = todayEvents
 
   const financeChecklist = useMemo(() => generateFinanceDayChecklist({
     accounts: data.accounts.filter((a) => !a.deleted_at && a.is_active),
@@ -160,80 +140,12 @@ export function TodayScreen({ navigate, openQuickAdd }: { navigate: (r: string) 
   const activeGoals = data.goals.filter((g) => !g.deleted_at && g.status === 'active')
   const layout = usePageLayout('heute2', CARD_DEFS, HEUTE_UMZUG)
 
-  const [detailTask, setDetailTask] = useState<Task | null>(null)
-  const [detailEvent, setDetailEvent] = useState<CalendarEvent | null>(null)
-  const [editingTask, setEditingTask] = useState<Task | null>(null)
-  const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null)
-  const detailTaskAktuell = detailTask ? data.tasks.find((t) => t.id === detailTask.id) ?? detailTask : null
-  const detailEventAktuell = detailEvent ? data.events.find((e) => e.id === detailEvent.id) ?? detailEvent : null
-
   const mehr = (route: string, text = 'Öffnen') => (
     <button className="btn btn-sm btn-ghost" onClick={() => navigate(route)}>{text} <Icon name="pfeil-rechts" size={14} /></button>
   )
 
   function renderCard(id: string): React.ReactNode {
     switch (id) {
-      case 'aufgaben':
-        return (
-          <Card key={id} title="Aufgaben" icon="plan" farbe={BEREICH_FARBE.plan}
-            sub={todayTasks.length ? `${openTasks.length} von ${todayTasks.length} offen` : undefined}
-            action={<button className="btn btn-sm btn-ghost" onClick={() => openQuickAdd('task')} aria-label="Aufgabe hinzufügen"><Icon name="plus" size={16} /></button>}>
-            {todayTasks.length === 0 ? (
-              <Empty kompakt title="Für heute ist nichts geplant." />
-            ) : (
-              <div className="list kompakt">
-                {todayTasks.slice(0, 6).map((t) => (
-                  <div key={t.id} className={`list-row${t.status === 'done' ? ' done' : ''}`}>
-                    {t.progress_total && t.progress_total > 1 ? (
-                      <div className="row" style={{ gap: 4 }}>
-                        <button className="btn btn-sm btn-ghost" type="button" disabled={(t.progress_done ?? 0) <= 0}
-                          onClick={() => m.patch('tasks', t.id, progressPatch(t, -1))} aria-label="Ein Teil weniger fertig">−</button>
-                        <span className="mono small" style={{ minWidth: 34, textAlign: 'center' }}>{t.progress_done ?? 0}/{t.progress_total}</span>
-                        <button className="btn btn-sm btn-ghost" type="button" disabled={(t.progress_done ?? 0) >= t.progress_total}
-                          onClick={() => m.patch('tasks', t.id, progressPatch(t, 1))} aria-label="Ein Teil mehr fertig">+</button>
-                      </div>
-                    ) : (
-                      <button className={`checkbox${t.status === 'done' ? ' checked' : ''}`}
-                        onClick={() => m.patch('tasks', t.id, toggleTaskPatch(t))} aria-label="Erledigt">✓</button>
-                    )}
-                    <button className="list-main" style={{ textAlign: 'left' }} onClick={() => setDetailTask(t)} title="Aufgabe öffnen">
-                      <div className="list-title">{t.title}</div>
-                      <div className="list-sub">
-                        {[
-                          t.scheduled_time,
-                          t.duration_minutes ? formatDuration(t.duration_minutes) : null,
-                          t.priority === 3 ? 'wichtig' : null,
-                          isOverdue(t, today) ? 'überfällig' : null,
-                        ].filter(Boolean).join(' · ') || 'ohne Dauer'}
-                      </div>
-                    </button>
-                  </div>
-                ))}
-                {todayTasks.length > 6 && (
-                  <button className="list-row small muted" onClick={() => navigate('#/plan')}>+ {todayTasks.length - 6} weitere im Plan</button>
-                )}
-              </div>
-            )}
-          </Card>
-        )
-
-      case 'tag': {
-        const schicht = dayType
-          ? `${dayType.name}${dayType.default_start ? ` · ${assignment?.start_override ?? dayType.default_start}–${assignment?.end_override ?? dayType.default_end}` : ''}`
-          : null
-        return (
-          <Card key={id} title="Dein Tag" icon="kalender" farbe={BEREICH_FARBE.plan} action={mehr('#/plan/kalender', 'Kalender')}>
-            <div className="kennzeilen">
-              <div className="kennzeile"><span className="kennzeile-name">Schicht</span><span className="kennzeile-wert">{schicht ?? 'nicht eingetragen'}</span></div>
-              <div className="kennzeile"><span className="kennzeile-name">Termine</span>
-                <span className="kennzeile-wert">{todayEvents.length === 0 ? 'keine' : `${todayEvents.length} (oben)`}</span></div>
-              <div className="kennzeile"><span className="kennzeile-name">Freie Zeit</span><span className="kennzeile-wert">{formatDuration(capacity.freeMinutes)}</span></div>
-              {todayHoliday && <div className="kennzeile"><span className="kennzeile-name">Feiertag</span><span className="kennzeile-wert">{todayHoliday.name}</span></div>}
-            </div>
-          </Card>
-        )
-      }
-
       case 'training':
         return (
           <Card key={id} title="Training" icon="training" farbe={BEREICH_FARBE.tracking} action={mehr('#/tracking/training')}>
@@ -437,6 +349,13 @@ export function TodayScreen({ navigate, openQuickAdd }: { navigate: (r: string) 
           onReset={layout.resetLayout} />
       )}
 
+      {/* Der Tagesplan steht bewusst VOR den Karten und lässt sich nicht
+          wegsortieren: Er ist der Grund, die Seite zu öffnen. */}
+      <div className="heute-plan">
+        <TagesplanKarte day={today} />
+        <Demnaechst navigate={navigate} />
+      </div>
+
       {/* Was die Automatik von selbst erledigt hat – hier, nicht als Toast auf
           irgendeiner Seite (siehe state/meldungen.ts). */}
       {meldungen.length > 0 && (
@@ -454,78 +373,11 @@ export function TodayScreen({ navigate, openQuickAdd }: { navigate: (r: string) 
         </div>
       )}
 
-      {/* Termine stehen bewusst VOR den Karten und außerhalb der frei
-          sortierbaren Blöcke: So sind sie auf dem Handy ohne Scrollen da –
-          egal, wie die Karten sonst angeordnet sind. */}
-      <TermineBanner events={todayEventsSorted} onOpen={setDetailEvent}
-        onCalendar={() => navigate('#/plan/kalender')} />
-
       <div className="heute-raster">
         {layout.visibleCards.map((c) => renderCard(c.id))}
       </div>
 
-      {detailTaskAktuell && !editingTask && (
-        <TaskDetail task={detailTaskAktuell} today={today}
-          onClose={() => setDetailTask(null)}
-          onToggle={() => m.patch('tasks', detailTaskAktuell.id, toggleTaskPatch(detailTaskAktuell))}
-          onEdit={() => setEditingTask(detailTaskAktuell)} />
-      )}
-      {detailEventAktuell && !editingEvent && (
-        <TerminDetail event={detailEventAktuell} today={today}
-          onClose={() => setDetailEvent(null)}
-          onEdit={() => setEditingEvent(detailEventAktuell)} />
-      )}
-      {editingTask && (
-        <TaskEditor task={editingTask} onClose={() => { setEditingTask(null); setDetailTask(null) }} />
-      )}
-      {editingEvent && (
-        <TerminEditor event={editingEvent} onClose={() => { setEditingEvent(null); setDetailEvent(null) }} />
-      )}
     </div>
-  )
-}
-
-/**
- * Die Termine des Tages, unübersehbar – aber nicht laut.
- *
- * Bewusst kein `Card`: Eine Karte unter vielen wird überlesen. Die Uhrzeit ist
- * das größte Element der Zeile, weil beim Blick aufs Handy „wann" die Frage
- * ist, nicht „was".
- */
-function TermineBanner({ events, onOpen, onCalendar }: {
-  events: CalendarEvent[]
-  onOpen: (e: CalendarEvent) => void
-  onCalendar: () => void
-}) {
-  if (events.length === 0) return null
-  return (
-    <section className="termin-band mb16" aria-label="Termine heute">
-      <div className="termin-band-kopf">
-        <span className="termin-band-titel">
-          <Icon name="kalender" size={16} /> {events.length === 1 ? 'Termin heute' : `${events.length} Termine heute`}
-        </span>
-        <button className="btn btn-sm btn-ghost" onClick={onCalendar}>Kalender <Icon name="pfeil-rechts" size={14} /></button>
-      </div>
-      <div className="termin-band-liste">
-        {events.map((e) => (
-          <button key={e.id} className="termin-zeile" onClick={() => onOpen(e)} title={`${e.title} öffnen`}>
-            {(e.all_day || e.start_time) && (
-              <span className="termin-zeit">
-                {e.all_day ? 'ganztägig' : e.start_time}
-                {!e.all_day && e.end_time && <span className="termin-zeit-ende">bis {e.end_time}</span>}
-              </span>
-            )}
-            <span className="termin-text">
-              <span className="termin-titel">{e.title}</span>
-              {(e.location || e.description) && (
-                <span className="termin-ort">{[e.location, e.description].filter(Boolean).join(' · ')}</span>
-              )}
-            </span>
-            <span className="termin-pfeil" aria-hidden="true"><Icon name="pfeil-rechts" size={16} /></span>
-          </button>
-        ))}
-      </div>
-    </section>
   )
 }
 

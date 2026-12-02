@@ -2,7 +2,7 @@
  * App-Gerüst: Navigation, Routing (Hash-basiert), Schnelleingabe, Meldungen.
  * Desktop: Seitenleiste. Smartphone: fünf Tabs unten plus Schnelleingabe.
  */
-import React, { useEffect, useState, useCallback, useRef } from 'react'
+import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react'
 import { StoreProvider, useApp } from './state/store'
 import { useAutomatik } from './state/automatik'
 import { TodayScreen } from './screens/Today'
@@ -17,6 +17,8 @@ import { QuickAdd } from './screens/QuickAdd'
 import { BereichLaden } from './ui/BereichLaden'
 import { Modal } from './ui/components'
 import { todayString, formatDay } from './core/dates'
+import { tasksForDay } from './core/planner'
+import { zeigeZaehler } from './sync/planer'
 import { runSync, type SyncZustand } from './sync/engine'
 import { getStorageMode, saveNow } from './db/sqlite'
 import { writeBackup, folderBackupSupported } from './io/folderBackup'
@@ -424,7 +426,11 @@ function Shell() {
     return () => { window.clearTimeout(timer); events.forEach((e) => window.removeEventListener(e, arm)) }
   }, [data.settings.pin_hash, unlocked, lockAfter])
 
-  const todayOpen = data.tasks.filter((t) => !t.deleted_at && t.status === 'open' && t.scheduled_on === todayString()).length
+  // Dieselbe Zahl wie auf „Heute": im Menü und als Zähler am App-Symbol.
+  const heuteTag = todayString()
+  const todayOpen = useMemo(
+    () => tasksForDay(data.tasks, heuteTag).filter((t) => t.status !== 'done').length, [data.tasks, heuteTag])
+  useEffect(() => { if (ready) zeigeZaehler(todayOpen) }, [ready, todayOpen])
 
   if (!ready) {
     return (
@@ -462,7 +468,7 @@ function Shell() {
     switch (route.area) {
       case 'heute': return <TodayScreen navigate={navigate} openQuickAdd={openQuickAdd} />
       case 'finanzen': return <FinanceScreen sub={route.sub} params={route.params} navigate={navigate} openQuickAdd={openQuickAdd} />
-      case 'plan': return <PlannerScreen sub={route.sub} navigate={navigate} openQuickAdd={openQuickAdd} />
+      case 'plan': return <PlannerScreen sub={route.sub} params={route.params} navigate={navigate} openQuickAdd={openQuickAdd} />
       case 'tracking': return <TrackingScreen sub={route.sub} navigate={navigate} />
       case 'turnen': return <BereichLaden bereich="turnen"><TurnenScreen sub={route.sub} params={route.params} navigate={navigate} /></BereichLaden>
       case 'einkauf': return <ShoppingScreen />

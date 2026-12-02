@@ -24,6 +24,11 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       })
       .catch(() => { /* ohne Service Worker funktioniert die App weiterhin */ })
 
+    // Eine angetippte Mitteilung führt direkt zum Tag, um den es geht.
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      if (e.data?.art === 'oeffne' && typeof e.data.ziel === 'string' && e.data.ziel.startsWith('#/')) location.hash = e.data.ziel
+    })
+
     // Sobald eine neu installierte Version die Kontrolle übernimmt, einmal neu
     // laden – das passiert nur, wenn schon eine ältere Version aktiv war, also
     // nie bei der allerersten Installation.

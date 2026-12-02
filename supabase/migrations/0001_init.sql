@@ -1000,6 +1000,8 @@ ALTER TABLE food_entries ADD COLUMN IF NOT EXISTS vitamin_c_mg double precision;
 ALTER TABLE food_entries ADD COLUMN IF NOT EXISTS calcium_mg double precision;
 ALTER TABLE food_entries ADD COLUMN IF NOT EXISTS iron_mg double precision;
 ALTER TABLE workout_sessions ADD COLUMN IF NOT EXISTS discipline text;
+ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS reminder_day_before integer;
+ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS travel_minutes integer;
 
 
 -- server_rev: Sequenz, Index und Trigger je Tabelle

@@ -30,6 +30,17 @@ export function wakingMinutesFor(sleepHours: number): number {
   return Math.round((24 - sleep) * 60)
 }
 
+/**
+ * Minuten, die ein Zeitraum an SEINEM Tag belegt. Endet er um 00:00 oder erst
+ * am nächsten Morgen (Nachtschicht 22:00–06:00), zählt er bis Mitternacht –
+ * vorher ergab die Rechnung 0 und der Tag sah frei aus.
+ */
+export function belegteMinuten(start: string, end: string): number {
+  const s = timeToMinutes(start)
+  const e = timeToMinutes(end)
+  return (e > s ? e : 1440) - s
+}
+
 export function computeCapacity(
   day: DayString,
   assignment: DayAssignment | null,
@@ -45,7 +56,7 @@ export function computeCapacity(
   if (dayType && (dayType.kind === 'work' || dayType.kind === 'school')) {
     const start = assignment?.start_override ?? dayType.default_start
     const end = assignment?.end_override ?? dayType.default_end
-    if (start && end) workMinutes = Math.max(0, timeToMinutes(end) - timeToMinutes(start))
+    if (start && end) workMinutes = belegteMinuten(start, end)
   }
 
   let blockMinutes = 0
@@ -63,7 +74,7 @@ export function computeCapacity(
     if (e.all_day) continue
     if (v.teil && v.teil.nr > 1) continue
     if (e.start_time && e.end_time) {
-      eventMinutes += Math.max(0, timeToMinutes(e.end_time) - timeToMinutes(e.start_time))
+      if (e.end_time !== e.start_time) eventMinutes += belegteMinuten(e.start_time, e.end_time)
     }
   }
 
@@ -106,7 +117,8 @@ export function freeSlots(
   const dayStart = timeToMinutes(waking.start)
   const dayEnd = waking.end === '24:00' ? 1440 : timeToMinutes(waking.end)
   const intervals = busy
-    .map((b) => ({ s: timeToMinutes(b.start), e: timeToMinutes(b.end) }))
+    .filter((b) => b.start !== b.end)
+    .map((b) => ({ s: timeToMinutes(b.start), e: timeToMinutes(b.start) + belegteMinuten(b.start, b.end) }))
     .filter((b) => b.e > dayStart && b.s < dayEnd)
     .sort((a, b) => a.s - b.s)
 

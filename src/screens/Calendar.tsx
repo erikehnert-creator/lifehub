@@ -19,7 +19,8 @@ import {
   weekdayShort, timeToMinutes, minutesToTime, holidaysForState
 } from '../core/dates'
 import { buildRRule, describeRRule } from '../core/recurrence'
-import { dringlichkeit } from '../core/planner'
+import { dringlichkeit, tasksForDay } from '../core/planner'
+import { ERINNERUNG_STANDARD, erinnerungenFuer, type ErinnerungsRegeln } from '../core/erinnerungen'
 import type { CalendarEvent } from '../core/types'
 import type { DayString } from '../core/dates'
 
@@ -180,7 +181,7 @@ function MonatsRaster({ anker, auswahl, proTag, feiertage, onWaehlen, onSpringen
           const zuordnung = data.dayAssignments.find((a) => !a.deleted_at && a.day === d)
           const tagesart = zuordnung ? data.dayTypes.find((t) => t.id === zuordnung.day_type_id) : null
           const termine = proTag.get(d) ?? []
-          const aufgaben = data.tasks.filter((t) => !t.deleted_at && t.scheduled_on === d && t.status !== 'done')
+          const aufgaben = tasksForDay(data.tasks, d, heute).filter((t) => t.status !== 'done')
           const feiertag = feiertagAm.get(d)
           return (
             <button key={d}
@@ -223,7 +224,7 @@ function TagesListe({ tag, vorkommen, onOeffnen, onNeu, nurZusatz }: {
   const m = useMutations()
   const zuordnung = data.dayAssignments.find((a) => !a.deleted_at && a.day === tag)
   const tagesart = zuordnung ? data.dayTypes.find((t) => t.id === zuordnung.day_type_id) : null
-  const aufgaben = data.tasks.filter((t) => !t.deleted_at && t.scheduled_on === tag && t.status !== 'done')
+  const aufgaben = tasksForDay(data.tasks, tag).filter((t) => t.status !== 'done')
 
   return (
     <Card title={formatDay(tag, 'long')}
@@ -519,12 +520,14 @@ const WIEDERHOLUNGEN = [
 ]
 
 const ERINNERUNGEN = [
-  { value: -1, label: 'Keine' },
+  { value: -2, label: 'Standard' },
   { value: 0, label: 'Zur Startzeit' },
   { value: 10, label: '10 Minuten vorher' },
   { value: 30, label: '30 Minuten vorher' },
   { value: 60, label: '1 Stunde vorher' },
-  { value: 1440, label: '1 Tag vorher' },
+  { value: 120, label: '2 Stunden vorher' },
+  { value: 180, label: '3 Stunden vorher' },
+  { value: -1, label: 'Keine am selben Tag' },
 ]
 
 function rruleAus(art: string, tag: DayString, bis: string): string | null {
@@ -555,6 +558,8 @@ export function TerminEditor({ event, defaultDay, onClose }: {
   onClose: () => void
 }) {
   const m = useMutations()
+  const data = useData()
+  const regeln: ErinnerungsRegeln = { ...ERINNERUNG_STANDARD, ...data.settings.erinnerungen }
   const [titel, setTitel] = useState(event?.title ?? '')
   const [ort, setOrt] = useState(event?.location ?? '')
   const [ganztags, setGanztags] = useState(!!event?.all_day)
@@ -568,7 +573,11 @@ export function TerminEditor({ event, defaultDay, onClose }: {
     const treffer = event?.rrule?.match(/UNTIL=(\d{4})(\d{2})(\d{2})/)
     return treffer ? `${treffer[1]}-${treffer[2]}-${treffer[3]}` : ''
   })
-  const [erinnerung, setErinnerung] = useState(event?.reminder_minutes ?? -1)
+  // 1440 war früher „1 Tag vorher" – den Vortag gibt es jetzt eigens.
+  const [erinnerung, setErinnerung] = useState(
+    event?.reminder_minutes == null || event.reminder_minutes >= 1440 ? -2 : event.reminder_minutes)
+  const [vortag, setVortag] = useState(event?.reminder_day_before !== 0)
+  const [fahrt, setFahrt] = useState(event?.travel_minutes ?? 0)
   const [notiz, setNotiz] = useState(event?.description ?? '')
   const [loeschen, setLoeschen] = useState(false)
 
@@ -581,6 +590,17 @@ export function TerminEditor({ event, defaultDay, onClose }: {
     }
     setStart(neu)
   }
+
+  const erinnerungsFelder = {
+    reminder_minutes: erinnerung === -2 ? null : erinnerung,
+    reminder_day_before: vortag ? null : 0,
+    travel_minutes: !ganztags && fahrt > 0 ? Math.round(fahrt) : null,
+  }
+  // Was wirklich passieren wird – mit derselben Rechnung wie auf dem Server.
+  const vorschau = tag ? erinnerungenFuer([{
+    id: 'vorschau', title: titel, location: null, day: tag, end_day: null, start_time: start || null, end_time: null,
+    all_day: ganztags ? 1 : 0, rrule: null, exdates: null, deleted_at: null, ...erinnerungsFelder,
+  } as any], [], regeln, tag, tag) : []
 
   const speichern = () => {
     if (!titel.trim()) return
@@ -595,7 +615,7 @@ export function TerminEditor({ event, defaultDay, onClose }: {
       rrule: rruleAus(wiederholung, tag, wdhBis),
       exdates: event?.exdates ?? null,
       color: farbe, source: 'local', external_uid: event?.external_uid ?? null,
-      reminder_minutes: erinnerung >= 0 ? erinnerung : null,
+      ...erinnerungsFelder,
     }
     if (event) m.patch('calendar_events', event.id, nutzung, 'Termin geändert')
     else m.create('calendar_events', nutzung, 'Termin erstellt')
@@ -661,10 +681,29 @@ export function TerminEditor({ event, defaultDay, onClose }: {
         )}
       </Field>
 
+      {!ganztags && (
+        <Field label="Fahrzeit" hint="So viel früher meldet sich die Erinnerung und nennt dir die Abfahrt.">
+          <Chips size="sm" value={fahrt} onChange={setFahrt}
+            options={[...new Set([0, 10, 20, 30, 45, 60, fahrt])].sort((a, b) => a - b)
+              .map((v) => ({ value: v, label: v === 0 ? 'keine' : `${v} min` }))} />
+        </Field>
+      )}
+
       <Field label="Erinnerung"
-        hint="Erscheint als Hinweis, solange LifeHub geöffnet ist – ein echter Handy-Alarm ist es nicht.">
-        <select className="select" value={erinnerung} onChange={(e) => setErinnerung(Number(e.target.value))}>
-          {ERINNERUNGEN.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+        hint={!regeln.an ? 'Mitteilungen sind in den Einstellungen ausgeschaltet.'
+          : vorschau.length ? `Meldet sich ${vorschau.map((x) => `${weekdayShort(x.ab.slice(0, 10))} ${formatDay(x.ab.slice(0, 10), 'short')} um ${x.ab.slice(11)}`).join(' und ')}.`
+            : 'Dieser Termin meldet sich nicht.'}>
+        <label className="row small mb8">
+          <input type="checkbox" checked={vortag} onChange={(e) => setVortag(e.target.checked)} />
+          Am Tag vorher um {regeln.vortagZeit}
+        </label>
+        <select className="select" aria-label="Erinnerung am Tag des Termins" value={erinnerung} onChange={(e) => setErinnerung(Number(e.target.value))}>
+          {(ERINNERUNGEN.some((r) => r.value === erinnerung) ? ERINNERUNGEN
+            : [...ERINNERUNGEN, { value: erinnerung, label: `${erinnerung} Minuten vorher` }]).map((r) => (
+            <option key={r.value} value={r.value}>
+              {r.value === -2 ? `Standard (${ganztags ? `morgens um ${regeln.ganztagsZeit}` : `${regeln.vorlauf} Minuten vorher`})` : r.label}
+            </option>
+          ))}
         </select>
       </Field>
 

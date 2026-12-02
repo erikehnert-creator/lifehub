@@ -1247,6 +1247,16 @@ export const MIGRATIONS: Migration[] = [
     ALTER TABLE change_log ADD COLUMN base_json TEXT;
     `,
   },
+  {
+    id: 20,
+    name: 'termin_erinnerungen',
+    sql: `
+    -- Jeder Termin erinnert am Vortag und rechtzeitig am Tag selbst (siehe
+    -- core/erinnerungen.ts). Leer heisst Standard, nicht "keine".
+    ALTER TABLE calendar_events ADD COLUMN reminder_day_before INTEGER;
+    ALTER TABLE calendar_events ADD COLUMN travel_minutes INTEGER;
+    `,
+  },
 ]
 
 

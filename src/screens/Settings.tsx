@@ -17,6 +17,7 @@ import { hashPin, verifyPin, randomSalt, markUnlocked } from '../core/lock'
 import { useEffect, useMemo, useState } from 'react'
 import { Card, Modal, Field, Chips, Confirm, Collapsible } from '../ui/components'
 import { useData, useMutations } from '../state/store'
+import { MitteilungenTab } from './settings/mitteilungen'
 import { exportSummaryJson, download, timestampSuffix, EXPORT_SCHEMA_VERSION } from '../io/exporters'
 import { KATEGORIE_FARBEN } from '../db/seed'
 import { useFatSecret } from '../state/ernaehrung'
@@ -48,6 +49,7 @@ const STATES: [string, string][] = [
 const GRUPPEN: { key: string; label: string; icon: IconName; hinweis: string }[] = [
   { key: 'allgemein', label: 'Allgemein', icon: 'einstellungen', hinweis: 'Name, Bundesland, Tagesrhythmus, Standardkonto' },
   { key: 'sync', label: 'Konto & Synchronisation', icon: 'sync', hinweis: 'Anmeldung und Abgleich zwischen Geräten' },
+  { key: 'mitteilungen', label: 'Mitteilungen & Widget', icon: 'hinweis', hinweis: 'Erinnerungen aufs Handy, Widget fürs iPhone' },
   { key: 'quellen', label: 'Datenquellen', icon: 'quelle', hinweis: 'FatSecret, Import aus Dateien' },
   { key: 'naehrwerte', label: 'Ernährung', icon: 'ernaehrung', hinweis: 'Welche Nährwerte erfasst werden' },
   { key: 'darstellung', label: 'Darstellung', icon: 'darstellung', hinweis: 'Hell, dunkel, Startseite' },
@@ -121,6 +123,7 @@ export function SettingsScreen({ sub, navigate }: { sub: string; navigate: (r: s
       {sub === 'kategorien' && <CategoriesTab />}
       {!eigeneSeite && gruppe === 'allgemein' && <GeneralTab navigate={navigate} />}
       {gruppe === 'sync' && <SyncTab />}
+      {gruppe === 'mitteilungen' && <MitteilungenTab />}
       {gruppe === 'quellen' && <div className="stapel"><ErnaehrungTab /><ImportTab /></div>}
       {gruppe === 'naehrwerte' && <MetricsSettings nurGruppe="nutrition" />}
       {gruppe === 'darstellung' && <DarstellungTab navigate={navigate} />}

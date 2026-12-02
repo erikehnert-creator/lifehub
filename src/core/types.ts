@@ -142,8 +142,12 @@ export interface CalendarEvent extends BaseEntity {
   external_uid: string | null
   /** Letzter Tag bei mehrtägigen Terminen; leer = eintägig. */
   end_day: DayString | null
-  /** Erinnerung: Minuten vor Beginn. */
+  /** Erinnerung am Tag: leer = Standard, -1 = keine, sonst Minuten vorher. */
   reminder_minutes: number | null
+  /** Erinnerung am Vortag: leer oder 1 = ja (Standard), 0 = nein. */
+  reminder_day_before: number | null
+  /** Fahrzeit in Minuten – die Erinnerung am Tag kommt um diese Zeit früher. */
+  travel_minutes: number | null
 }
 
 export interface DayType extends BaseEntity {

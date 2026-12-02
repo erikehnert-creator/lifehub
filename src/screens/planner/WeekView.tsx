@@ -1,90 +1,115 @@
 /**
- * PLAN · WOCHE – sieben Tage nebeneinander.
- *
- * Welche Aufgaben an einem Tag stehen, entscheidet `tasksForDay()` – dieselbe
- * Funktion wie auf „Heute" und in der Tagesansicht. Hier stand früher eine
- * eigene Zeile (`t.scheduled_on === d`), und die war knapp daneben: Sie zeigte
- * für heute die Aufgaben mit, die „Heute" bewusst verdeckt (mehrere
- * Tagesinstanzen derselben Vorlage, siehe core/planner.ts), zählte abgesagte
- * Aufgaben in die Auslastung und liess umgekehrt weg, was liegengeblieben ist
- * oder eine Frist hat. Damit sagten zwei Bildschirme über denselben Tag
- * Verschiedenes – und man konnte nicht wissen, welcher recht hat.
+ * PLAN · WOCHE – sieben Tage. Was an einem Tag steht, entscheidet
+ * `tagesplan()` – dieselbe Rechnung wie auf „Heute" und in der Tagesansicht.
  */
 import { useMemo, useState } from 'react'
-import { Card } from '../../ui/components'
 import { Icon } from '../../ui/icons'
+import { SchnellZeile, VerschiebenDialog } from '../../ui/tagesplan'
 import { useData, useMutations } from '../../state/store'
 import {
-  todayString, formatDay, formatDuration, addDays, startOfWeek, endOfWeek,
-  weekdayShort, isoWeekNumber, daysInRange,
+  todayString, formatDay, formatDuration, addDays, startOfWeek, endOfWeek, weekdayLong, isoWeekNumber, daysInRange,
 } from '../../core/dates'
-import { tasksForDay, toggleTaskPatch } from '../../core/planner'
-import { termineAmTag } from '../../core/termine'
-import type { Task } from '../../core/types'
-import { TaskEditor } from './TaskEditor'
+import { toggleTaskPatch } from '../../core/planner'
+import { tagesplan } from '../../core/tagesplan'
+import type { CalendarEvent, Task } from '../../core/types'
+import { EventEditor, TaskEditor } from './TaskEditor'
 
-/* -------------------------------------------------------------- Woche */
-
-export function WeekView() {
+export function WeekView({ navigate }: { navigate: (r: string) => void }) {
   const data = useData()
   const m = useMutations()
   const [anchor, setAnchor] = useState(todayString())
   const [editing, setEditing] = useState<Task | null>(null)
+  const [editEvent, setEditEvent] = useState<CalendarEvent | null>(null)
+  const [verschieben, setVerschieben] = useState<Task | null>(null)
+  const [neuAm, setNeuAm] = useState<string | null>(null)
+  const [vergangene, setVergangene] = useState(false)
   const start = startOfWeek(anchor)
-  const days = daysInRange(start, endOfWeek(anchor))
   const heute = todayString()
-  // Einmal je Woche gerechnet statt siebenmal beim Zeichnen: tasksForDay()
-  // wertet fuer den heutigen Tag die Vorlagenverdeckung aus, und die soll
-  // nicht bei jedem Tastendruck erneut ueber den ganzen Bestand laufen.
-  const jeTag = useMemo(
-    () => new Map(days.map((d) => [d, tasksForDay(data.tasks, d, heute)])),
-    [data.tasks, days.join(','), heute],
+  const plaene = useMemo(
+    () => daysInRange(start, endOfWeek(start)).map((d) => tagesplan(data, d, heute)),
+    [data.tasks, data.events, data.timeBlocks, data.dayAssignments, data.dayTypes, start, heute],
+  )
+
+  const dieseWoche = start === startOfWeek(heute)
+  const sichtbar = dieseWoche && !vergangene ? plaene.filter((p) => p.day >= heute) : plaene
+  const versteckt = plaene.length - sichtbar.length
+
+  const aufgabe = (t: Task, zeit?: string | null) => (
+    <div key={t.id} className={`woche-zeile${t.status === 'done' ? ' done' : ''}`}>
+      <button className={`checkbox ${t.status === 'done' ? 'checked' : ''}`} aria-label={`${t.title} erledigt`}
+        onClick={() => m.patch('tasks', t.id, toggleTaskPatch(t))}>✓</button>
+      {zeit && <span className="woche-zeit">{zeit}</span>}
+      <button className="woche-titel" onClick={() => setEditing(t)}>{t.title}</button>
+      {t.status !== 'done' && (
+        <button className="btn btn-sm btn-ghost" onClick={() => setVerschieben(t)} aria-label={`${t.title} verschieben`}>
+          <Icon name="kalender" size={15} />
+        </button>
+      )}
+    </div>
   )
 
   return (
     <>
       <div className="row mb16">
-        <button className="btn btn-sm" onClick={() => setAnchor(addDays(anchor, -7))} aria-label="Vorwoche">
-          <Icon name="zurueck" size={16} /></button>
-        <strong style={{ minWidth: 190, textAlign: 'center' }}>KW {isoWeekNumber(start)} · {formatDay(start, 'short')}–{formatDay(days[6], 'short')}</strong>
-        <button className="btn btn-sm" onClick={() => setAnchor(addDays(anchor, 7))} aria-label="Folgewoche">
-          <Icon name="pfeil-rechts" size={16} /></button>
-        <button className="btn btn-sm btn-ghost" onClick={() => setAnchor(todayString())}>Diese Woche</button>
+        <button className="btn btn-sm" onClick={() => setAnchor(addDays(anchor, -7))} aria-label="Vorwoche"><Icon name="zurueck" size={16} /></button>
+        <strong className="tag-leiste-titel">KW {isoWeekNumber(start)} · {formatDay(start, 'short')}–{formatDay(addDays(start, 6), 'short')}</strong>
+        <button className="btn btn-sm" onClick={() => setAnchor(addDays(anchor, 7))} aria-label="Folgewoche"><Icon name="pfeil-rechts" size={16} /></button>
+        {!dieseWoche && <button className="btn btn-sm btn-primary" onClick={() => setAnchor(heute)}>Diese Woche</button>}
       </div>
-      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
-        {days.map((d) => {
-          const assignment = data.dayAssignments.find((a) => !a.deleted_at && a.day === d)
-          const dt = assignment ? data.dayTypes.find((t) => t.id === assignment.day_type_id) : null
-          const tasks = jeTag.get(d) ?? []
-          const events = termineAmTag(data.events, d).map((v) => v.event)
-          const isToday = d === heute
-          const holiday = data.holidays.find((h: any) => !h.deleted_at && h.day === d)
-          const load = tasks.filter((t) => t.status !== 'done').reduce((s, t) => s + (t.duration_minutes ?? 0), 0)
+      {/* In der laufenden Woche zählt, was noch kommt. */}
+      {versteckt > 0 && (
+        <button className="btn btn-sm mb16" onClick={() => setVergangene(true)}>
+          {versteckt === 1 ? 'Den vergangenen Tag zeigen' : `Die ${versteckt} vergangenen Tage zeigen`}
+        </button>
+      )}
+      <div className="woche-raster">
+        {sichtbar.map((p) => {
+          const holiday = data.holidays.find((h: any) => !h.deleted_at && h.day === p.day)
+          const offen = [...p.offen, ...p.zeitplan.flatMap((e) => (e.task ? [e.task] : []))]
+          const dauer = offen.reduce((s, t) => s + (t.duration_minutes ?? 0), 0)
+          const schicht = p.zeitplan.find((e) => e.art === 'schicht')
           return (
-            <Card key={d} className={isToday ? '' : ''}
-              title={<span style={{ color: isToday ? 'var(--accent)' : undefined }}>{weekdayShort(d)} {formatDay(d, 'short')}</span>}
-              sub={<>{dt && <span className="pill" style={{ background: dt.color ?? undefined, color: '#fff' }}>{dt.short_code}</span>}{holiday && <span className="pill good" style={{ marginLeft: 4 }}>{holiday.name}</span>}{load > 0 && <span className="muted"> · {formatDuration(load)}</span>}</>}>
-              {events.map((e) => (
-                <div key={e.id} className="small" style={{ marginBottom: 4 }}>
-                  <span className="dot" style={{ background: e.color ?? 'var(--series-7)', display: 'inline-block', marginRight: 6 }} />
-                  {e.all_day ? '' : `${e.start_time} `}{e.title}
+            <section key={p.day} className={`woche-tag${p.day === heute ? ' heute' : ''}${p.day < heute ? ' vorbei' : ''}`}
+              aria-label={formatDay(p.day, 'long')}>
+              <div className="woche-kopf">
+                <button onClick={() => navigate(`#/plan?tag=${p.day}`)} title="Tag öffnen">
+                  <strong>{weekdayLong(p.day)}</strong> <span className="muted">{formatDay(p.day, 'short')}</span>
+                </button>
+                <button className="btn btn-sm btn-ghost" onClick={() => setNeuAm(neuAm === p.day ? null : p.day)}
+                  aria-label={`Aufgabe am ${formatDay(p.day, 'short')} eintragen`} aria-expanded={neuAm === p.day}>
+                  <Icon name="plus" size={16} />
+                </button>
+              </div>
+              {(p.tagesart || holiday || dauer > 0) && (
+                <div className="woche-sub">
+                  {p.tagesart && (
+                    <span className="pill" style={p.tagesart.color ? { background: p.tagesart.color, color: '#fff' } : undefined}>{p.tagesart.name}</span>
+                  )}
+                  {schicht && <span className="muted">{schicht.von}–{schicht.bis}</span>}
+                  {holiday && <span className="pill good">{holiday.name}</span>}
+                  {dauer > 0 && <span className="muted">{formatDuration(dauer)} Aufgaben</span>}
                 </div>
-              ))}
-              {tasks.length === 0 && events.length === 0 && <div className="small muted">frei</div>}
-              {tasks.map((t) => (
-                <div key={t.id} className="row small" style={{ gap: 6, marginTop: 3 }}>
-                  <button className={`checkbox ${t.status === 'done' ? 'checked' : ''}`} style={{ width: 17, height: 17, fontSize: 11 }}
-                    onClick={() => m.patch('tasks', t.id, toggleTaskPatch(t))}>✓</button>
-                  <button onClick={() => setEditing(t)} style={{ textAlign: 'left', flex: 1, textDecoration: t.status === 'done' ? 'line-through' : 'none', color: t.status === 'done' ? 'var(--text-muted)' : undefined }}>
-                    {t.title}
-                  </button>
+              )}
+              {p.zeitplan.filter((e) => e.art !== 'schicht').map((e) => (e.task ? aufgabe(e.task, e.von) : (
+                <div key={e.id} className="woche-zeile">
+                  <span className="dot" style={{ background: e.farbe ?? 'var(--bereich-plan)' }} />
+                  <span className="woche-zeit">{e.von ?? 'ganztags'}</span>
+                  {e.event
+                    ? <button className="woche-titel termin" onClick={() => setEditEvent(e.event!)}>{e.titel}</button>
+                    : <span className="woche-titel">{e.titel}</span>}
                 </div>
-              ))}
-            </Card>
+              )))}
+              {p.offen.map((t) => aufgabe(t))}
+              {p.erledigt.map((t) => aufgabe(t))}
+              {p.gesamt === 0 && p.zeitplan.every((e) => e.art === 'schicht') && <div className="small muted">nichts geplant</div>}
+              {neuAm === p.day && <SchnellZeile day={p.day} />}
+            </section>
           )
         })}
       </div>
       {editing && <TaskEditor task={editing} onClose={() => setEditing(null)} />}
+      {editEvent && <EventEditor event={editEvent} onClose={() => setEditEvent(null)} />}
+      {verschieben && <VerschiebenDialog task={verschieben} onClose={() => setVerschieben(null)} />}
     </>
   )
 }

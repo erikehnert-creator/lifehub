@@ -280,6 +280,7 @@ export function TaskForm({ onDone, initial }: { onDone: () => void; initial?: an
   const [priority, setPriority] = useState<number>(initial?.priority ?? 2)
   const [when, setWhen] = useState<string>(initial?.scheduled_on ?? '')
   const [scheduledEndOn, setScheduledEndOn] = useState<string>(initial?.scheduled_end_on ?? '')
+  const [uhrzeit, setUhrzeit] = useState<string>(initial?.scheduled_time ?? '')
   const [frist, setFrist] = useState<string>(initial?.due_on ?? '')
   const [modus, setModus] = useState<'tag' | 'frist'>(
     initial?.due_on && !initial?.scheduled_on ? 'frist' : 'tag')
@@ -297,7 +298,8 @@ export function TaskForm({ onDone, initial }: { onDone: () => void; initial?: an
       title: title.trim(), description: note || null, note: null,
       status: initial?.status ?? 'open',
       bucket: alsFrist ? 'scheduled' : when ? (when === todayString() ? 'today' : 'scheduled') : 'inbox',
-      scheduled_on: alsFrist ? null : (when || null), scheduled_time: null,
+      scheduled_on: alsFrist ? null : (when || null),
+      scheduled_time: !alsFrist && when ? (uhrzeit || null) : null,
       scheduled_end_on: alsFrist ? null : (scheduledEndOn && when && scheduledEndOn > when ? scheduledEndOn : null),
       due_on: alsFrist ? frist : null, due_time: null,
       show_from: null, pinned_day: fest && !alsFrist ? 1 : 0,
@@ -337,6 +339,9 @@ export function TaskForm({ onDone, initial }: { onDone: () => void; initial?: an
           <input className="input" type="date" value={when} onChange={(e) => setWhen(e.target.value)} />
           {when && (
             <>
+              <Field label="Uhrzeit" hint="freiwillig – dann steht sie im Zeitplan und meldet sich">
+                <input className="input" type="time" value={uhrzeit} onChange={(e) => setUhrzeit(e.target.value)} />
+              </Field>
               <label className="row small mt8">
                 <input type="checkbox" checked={fest} onChange={(e) => setFest(e.target.checked)} />
                 Fester Termin – bleibt an diesem Tag stehen und wandert nicht mit

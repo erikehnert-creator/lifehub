@@ -12,3 +12,8 @@
 
 [functions.fatsecret]
 verify_jwt = false
+
+# Widget und Zeitplan tragen kein Supabase-Anmeldetoken; die Funktion prüft
+# jede Route selbst (functions/planer/verarbeite.ts).
+[functions.planer]
+verify_jwt = false

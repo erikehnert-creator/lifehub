@@ -35,7 +35,7 @@ auszuführen – ohne das bleibt die neue Spalte nur lokal vorhanden.
 
 ## Vor jedem Commit
 
-`npm test` muss grün sein (aktuell 2.149 Tests). `npx tsc --noEmit` muss fehlerfrei
+`npm test` muss grün sein (aktuell 2.223 Tests). `npx tsc --noEmit` muss fehlerfrei
 sein.
 
 Auf Eriks Rechner sind es **2.134**: `tests/turnen-vergleich-echt.test.ts` rechnet
@@ -1030,3 +1030,31 @@ Vier Regeln in `src/sync/engine.ts`, die zusammengehoeren (Tests: `tests/sync-si
 - **Dialoge nur ueber `Modal` (`src/ui/components.tsx`).** Es gibt dem Dialog einen Namen (`aria-labelledby`), setzt den Fokus hinein, haelt Tab im Fenster, schliesst mit Escape und gibt den Fokus an den Ausloeser zurueck. Eigene `overlay`-Konstruktionen (wie frueher das Mehr-Menue) haben all das nicht. Die Schliessen-Funktion darf bei jedem Zeichnen neu sein – `Modal` haengt seinen Effekt nur an `open`, sonst risse es dem Nutzer beim Tippen den Fokus aus dem Feld.
 - **Termine werden mit demselben Formular angelegt und bearbeitet (`TerminEditor`).** Die Schnelleingabe zeigt beim Typ „Termin" diesen Editor; ein zweites, kleineres Formular gibt es nicht mehr. Aufgaben haben noch zwei Formulare (`TaskForm` zum schnellen Anlegen, `TaskEditor` zum Bearbeiten) – wer eines aendert, prueft das andere mit.
 - **Turnen und Einstellungen werden nachgeladen (`React.lazy` in `App.tsx`, Huelle `BereichLaden`).** Der Service Worker legt die Nachladeteile beim Installieren mit ab (`precacheNachladeteile`); wer einen weiteren Bereich nachlaedt, braucht dafuer nichts zu tun, wer `public/sw.js` aendert, hebt `CACHE` an und startet `tests/lazy-offline-e2e.mjs`.
+
+## Planer: Tagesplan, Mitteilungen, Widget (seit 02.12.2026)
+
+- **Ein Tagesplan fuer alles.** `tagesplan()` (`core/tagesplan.ts`) ordnet, was an einem Tag steht; Heute, Plan -> Tag,
+  Woche und das iPhone-Widget zeigen genau dieses Ergebnis. Welche Aufgaben dazugehoeren, entscheidet weiter
+  `tasksForDay()`, welche Termine `termineAmTag()`.
+- **Der Server rechnet mit demselben Code.** `core/planerKern.ts` wird nach
+  `supabase/functions/planer/kern.generated.ts` gebuendelt. Nach jeder Aenderung an erinnerungen, tagesplan, termine,
+  recurrence, planner oder dates: `node scripts/build-planer.mjs`. `tests/planer-endpunkt.test.ts` wird sonst rot.
+- **Veroeffentlichen** (ein Push reicht nicht): `npx supabase functions deploy planer --no-verify-jwt`.
+  Reihenfolge bei neuen Spalten: erst SQL, dann Funktion, dann Push - sonst scheitert der Abgleich von calendar_events.
+- **Leer heisst Standard, nicht "keine".** `calendar_events.reminder_minutes`: NULL = Standard, -1 = keine, sonst
+  Minuten. `reminder_day_before`: 0 = kein Vortag. Alte 1440 zaehlt am Tag als Standard.
+- **Wanduhrzeit als Text**, keine Zeitpunkte: Der Server laeuft in UTC. `wanduhrBerlin()` ist die einzige Umrechnung.
+- **Erst vormerken, dann senden** (`push_protokoll`). Kommt nichts an, wird die Vormerkung geloescht und der naechste
+  Lauf versucht es wieder.
+- **Jede Push-Nachricht muss eine sichtbare Mitteilung ergeben** (`public/sw.js`), sonst entzieht iOS die Erlaubnis.
+- **Aufgaben verschieben nur ueber `verschiebePatch()`.** Eine Vorlagenaufgabe ohne den Vermerk `carried_count` loescht
+  die Automatik als "Tag passt nicht".
+- **Das Widget hakt nur ab, es oeffnet nie wieder** (`hakeAb`). Das Skript `src/widget/lifehubWidget.js` enthaelt nie
+  einen echten Zugang; er wird erst beim Kopieren eingesetzt (`import_tokens`, scope `planer`).
+
+```
+npm run build && node tests/mitteilungen-e2e.mjs   # Mitteilung anzeigen, antippen, richtiger Tag
+```
+
+Fehlt Playwrights Browserfassung: `node --import ./tests/_vorhandener-browser.mjs tests/<name>.mjs`. Bricht eine
+Pruefung mit `EACCES 127.0.0.1:54xxx` ab, hat Windows den Port gesperrt - Portnummer voruebergehend aendern.
