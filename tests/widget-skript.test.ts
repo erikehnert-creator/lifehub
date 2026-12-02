@@ -85,6 +85,13 @@ describe('Widget', () => {
     expect(i.texte).toEqual(expect.arrayContaining(['Donnerstag, 03.12.', 'Zahnarzt · los 00:00', '17:30 Einkaufen', 'Wäsche']))
     expect(i.adressen).toContain('scriptable:///run/LifeHub?erledigt=a')
   })
+  it('führt nie nach Safari – dort ist LifeHub nicht angemeldet', async () => {
+    const i = iphone({ aufgaben: [{ id: 'a', titel: 'A' }] })
+    await i.lauf()
+    expect(i.adressen.length).toBeGreaterThan(1)
+    expect(i.adressen.every((a) => a.startsWith('scriptable:///run/'))).toBe(true)
+    expect(SKRIPT).not.toContain('Safari')  // auch nicht aus der Liste heraus
+  })
   it('Antippen hakt genau diese Aufgabe ab', async () => {
     const i = iphone({ aufgaben: [{ id: 'a', titel: 'A' }, { id: 'b', titel: 'B' }], tippen: 'a' })
     await i.lauf()

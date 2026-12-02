@@ -9,7 +9,6 @@
 // er sich jederzeit an derselben Stelle.
 const ADRESSE = '__ADRESSE__'
 const ZUGANG = '__ZUGANG__'
-const APP = '__APP__'
 const LISTE = 'LifeHub'
 
 async function ruf(pfad, rumpf) {
@@ -127,7 +126,9 @@ function text(stapel, t, groesse, farbe, fett) {
 function baue(d, groesse) {
   const w = new ListWidget()
   w.backgroundColor = F.grund
-  w.url = APP
+  // Nicht die Web-Adresse: Die öffnet den Browser, und dort ist LifeHub nicht
+  // angemeldet. Ein Tipp neben die To-dos zeigt die Liste in Scriptable.
+  w.url = URLScheme.forRunningScript()
   w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000)
   w.setPadding(14, 15, 12, 15)
   if (d.fehler) {
@@ -219,11 +220,6 @@ async function zeigeListe(d) {
       }
       t.addRow(z)
     }
-    const auf = new UITableRow()
-    auf.height = 52
-    auf.onSelect = () => Safari.open(APP)
-    auf.addText('LifeHub öffnen')
-    t.addRow(auf)
   }
   fuelle()
   await t.present()

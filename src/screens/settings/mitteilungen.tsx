@@ -7,7 +7,7 @@ import { Card, Chips, Confirm, Field, Modal } from '../../ui/components'
 import { useData, useMutations } from '../../state/store'
 import { formatDay } from '../../core/dates'
 import { ERINNERUNG_STANDARD, type ErinnerungsRegeln } from '../../core/erinnerungen'
-import { PUBLIC_APP_URL, resolvedSyncUrl } from '../../sync/config'
+import { resolvedSyncUrl } from '../../sync/config'
 import { ausschalten, einschalten, lage, probe, type Lage } from '../../sync/planer'
 import { erzeugeToken, tokenAbdruck } from '../../../supabase/functions/_shared/importToken'
 import widgetSkript from '../../widget/lifehubWidget.js?raw'
@@ -113,8 +113,7 @@ function WidgetKarte() {
     m.create('import_tokens', { label: 'Widget', token_hash: hash, scope: 'planer', last_used_at: null, revoked_at: null }, 'Zugang angelegt')
     setSkript(widgetSkript
       .replace('__ADRESSE__', `${resolvedSyncUrl(data.settings.sync_url ?? '')}/functions/v1/planer`)
-      .replace('__ZUGANG__', token)
-      .replace('__APP__', PUBLIC_APP_URL))
+      .replace('__ZUGANG__', token))
   }
   const kopieren = () => navigator.clipboard?.writeText(skript!).then(
     () => m.toast('Skript kopiert'), () => m.toast('Kopieren hat nicht geklappt – bitte im Feld markieren.'))

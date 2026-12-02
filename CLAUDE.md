@@ -35,7 +35,7 @@ auszuführen – ohne das bleibt die neue Spalte nur lokal vorhanden.
 
 ## Vor jedem Commit
 
-`npm test` muss grün sein (aktuell 2.223 Tests). `npx tsc --noEmit` muss fehlerfrei
+`npm test` muss grün sein (aktuell 2.224 Tests). `npx tsc --noEmit` muss fehlerfrei
 sein.
 
 Auf Eriks Rechner sind es **2.134**: `tests/turnen-vergleich-echt.test.ts` rechnet
@@ -1049,6 +1049,8 @@ Vier Regeln in `src/sync/engine.ts`, die zusammengehoeren (Tests: `tests/sync-si
 - **Jede Push-Nachricht muss eine sichtbare Mitteilung ergeben** (`public/sw.js`), sonst entzieht iOS die Erlaubnis.
 - **Aufgaben verschieben nur ueber `verschiebePatch()`.** Eine Vorlagenaufgabe ohne den Vermerk `carried_count` loescht
   die Automatik als "Tag passt nicht".
+- **Das Widget verweist nie auf die Web-Adresse.** iOS oeffnet sie im Browser statt in der App auf dem Home-Bildschirm;
+  dort ist niemand angemeldet.
 - **Das Widget hakt nur ab, es oeffnet nie wieder** (`hakeAb`). Das Skript `src/widget/lifehubWidget.js` enthaelt nie
   einen echten Zugang; er wird erst beim Kopieren eingesetzt (`import_tokens`, scope `planer`).
 
