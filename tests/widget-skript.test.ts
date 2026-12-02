@@ -17,6 +17,7 @@ function iphone(opt: { erinnerungen?: any[]; aufgaben?: any[]; netz?: boolean; t
   const erinnerungen: any[] = []
   const texte: string[] = []
   const adressen: string[] = []
+  const seiten: string[] = []
   const LISTE = { title: 'LifeHub' }
   class Reminder {
     title = ''; notes?: string; isCompleted = false; dueDate: any = null; dueDateIncludesTime = true; priority = 0; calendar: any = null
@@ -46,7 +47,7 @@ function iphone(opt: { erinnerungen?: any[]; aufgaben?: any[]; netz?: boolean; t
     }
   }
   const stapel = (): any => {
-    const s: any = { addStack: stapel, addSpacer() {}, centerAlignContent() {}, setPadding() {}, addImage: () => ({}),
+    const s: any = { addStack: stapel, addSpacer() {}, centerAlignContent() {}, layoutVertically() {}, setPadding() {}, addImage: () => ({}),
       addText: (t: string) => { texte.push(t); return {} } }
     return new Proxy(s, { set: (z, k, v) => { if (k === 'url') adressen.push(v); z[k] = v; return true } })
   }
@@ -59,10 +60,10 @@ function iphone(opt: { erinnerungen?: any[]; aufgaben?: any[]; netz?: boolean; t
       writeString: (p: string, t: string) => dateien.set(p, t), readString: (p: string) => dateien.get(p), fileExists: (p: string) => dateien.has(p) }) },
     ListWidget: function () { return stapel() },
     Color: Object.assign(function () {}, { dynamic: () => ({}) }),
-    Font: { systemFont: () => ({}), semiboldSystemFont: () => ({}) },
+    Font: { systemFont: () => ({}), boldSystemFont: () => ({}) },
     Size: function () {}, SFSymbol: { named: () => ({ applyFont() {}, image: {} }) },
-    UITable: class { removeAllRows() {} addRow() {} reload() {} async present() {} }, UITableRow: class { addText() {} },
-    Alert: class { addAction() {} async presentAlert() { return 0 } }, Safari: { open() {} },
+    WebView: class { async loadHTML(h: string) { seiten.push(h) } async present() {} },
+    Alert: class { addAction() {} async presentAlert() { return 0 } }, 
     URLScheme: { forRunningScript: () => 'scriptable:///run/LifeHub' },
     args: { queryParameters: opt.tippen ? { erledigt: opt.tippen } : {} },
     config: { runsInWidget: !opt.tippen, runsInApp: !!opt.tippen, widgetFamily: 'large' },
@@ -73,7 +74,7 @@ function iphone(opt: { erinnerungen?: any[]; aufgaben?: any[]; netz?: boolean; t
     await new F(...Object.keys(welt), SKRIPT)(...Object.values(welt))
     expect(fertig).toBe(true)
   }
-  return { lauf, erinnerungen, gerufen, texte, adressen, server, dateien, get widget() { return gesetzt } }
+  return { lauf, seiten, erinnerungen, gerufen, texte, adressen, server, dateien, get widget() { return gesetzt } }
 }
 const marke = (id: string) => ({ notes: `lifehub:${id}`, title: id })
 
@@ -82,7 +83,7 @@ describe('Widget', () => {
     const i = iphone({ aufgaben: [{ id: 'a', titel: 'Einkaufen', zeit: '17:30' }, { id: 'b', titel: 'Wäsche' }] })
     await i.lauf()
     expect(i.widget).not.toBeNull()
-    expect(i.texte).toEqual(expect.arrayContaining(['Donnerstag, 03.12.', 'Zahnarzt · los 00:00', '17:30 Einkaufen', 'Wäsche']))
+    expect(i.texte).toEqual(expect.arrayContaining(['Donnerstag', '03.12.  ·  Frühschicht', 'Zahnarzt  ·  los 00:00', '2 offen', '17:30 Einkaufen', 'Wäsche']))
     expect(i.adressen).toContain('scriptable:///run/LifeHub?erledigt=a')
   })
   it('führt nie nach Safari – dort ist LifeHub nicht angemeldet', async () => {
@@ -97,18 +98,31 @@ describe('Widget', () => {
     await i.lauf()
     expect(i.gerufen.filter((g) => g[1] === 'erledigt').map((g) => g[2])).toEqual(['a'])
     expect(i.server.map((x) => x.id)).toEqual(['b'])
+    expect(i.seiten).toHaveLength(1) // danach steht die Liste da
   })
   it('zeigt ohne Netz nur einen Stand von HEUTE, nie einen alten', async () => {
     const i = iphone({ netz: false })
     i.dateien.set('/d/lifehub-heute.json', JSON.stringify({ tag: '2020-01-01', titel: 'Alter Tag', zeitplan: [], aufgaben: [], demnaechst: [] }))
     await i.lauf()
-    expect(i.texte).toContain('Keine Verbindung.')
+    expect(i.texte).toContain('Gerade keine Verbindung.')
     expect(i.texte).not.toContain('Alter Tag')
   })
   it('funktioniert auch, wenn der Zugriff auf Erinnerungen verweigert wurde', async () => {
     const i = iphone({ aufgaben: [{ id: 'a', titel: 'Einkaufen' }], ohneZugriff: true })
     await i.lauf()
     expect(i.texte).toContain('Einkaufen')
+  })
+})
+
+describe('Liste', () => {
+  it('setzt fremden Text nie als HTML ein', async () => {
+    const i = iphone({ aufgaben: [{ id: 'a', titel: '</script><img src=x onerror=alert(1)>' }], tippen: 'b' })
+    await i.lauf()
+    expect(i.seiten[0]).not.toContain('<img')
+    expect(i.seiten[0].match(/<\/script>/g)).toHaveLength(1)
+  })
+  it('das Skript enthält kein rohes Script-Ende, das LifeHub.html zerreißen würde', () => {
+    expect(SKRIPT).not.toContain('</script>')
   })
 })
 

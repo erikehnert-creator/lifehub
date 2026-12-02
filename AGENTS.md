@@ -35,7 +35,7 @@ auszuführen – ohne das bleibt die neue Spalte nur lokal vorhanden.
 
 ## Vor jedem Commit
 
-`npm test` muss grün sein (aktuell 2.224 Tests). `npx tsc --noEmit` muss fehlerfrei
+`npm test` muss grün sein (aktuell 2.226 Tests). `npx tsc --noEmit` muss fehlerfrei
 sein.
 
 Auf Eriks Rechner sind es **2.134**: `tests/turnen-vergleich-echt.test.ts` rechnet
@@ -1056,6 +1056,7 @@ Vier Regeln in `src/sync/engine.ts`, die zusammengehoeren (Tests: `tests/sync-si
 
 ```
 npm run build && node tests/mitteilungen-e2e.mjs   # Mitteilung anzeigen, antippen, richtiger Tag
+node tests/widget-e2e.mjs                          # Liste des Widgets: anzeigen, abhaken, Fehler
 ```
 
 Fehlt Playwrights Browserfassung: `node --import ./tests/_vorhandener-browser.mjs tests/<name>.mjs`. Bricht eine
