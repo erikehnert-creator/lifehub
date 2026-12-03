@@ -34,7 +34,7 @@ export function SchlafImportKarte() {
   const [widerrufen, setWiderrufen] = useState<any | null>(null)
   const [kopiert, setKopiert] = useState<'adresse' | 'token' | null>(null)
 
-  const zugaenge = (data.importTokens ?? []).filter((t: any) => !t.deleted_at && t.scope !== 'planer')
+  const zugaenge = (data.importTokens ?? []).filter((t: any) => !t.deleted_at && (t.scope ?? 'schlaf') === 'schlaf')
   const aktiv = zugaenge.filter((t: any) => !t.revoked_at)
   const adresse = `${resolvedSyncUrl(data.settings.sync_url ?? '')}/functions/v1/schlaf`
 

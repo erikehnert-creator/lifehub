@@ -6,6 +6,9 @@ import { Card, Empty, Collapsible, Segment } from '../../ui/components'
 import { Icon, BEREICH_FARBE } from '../../ui/icons'
 import { usePageLayout, LayoutEditToggle, LayoutEditPanel } from '../../ui/pageLayout'
 import type { LayoutCardDef } from '../../core/layout'
+import { pruefStand } from '../../core/buchen'
+import { letztePruefung } from './Accounts'
+import { useKlaeren } from './Klaeren'
 import { BarChart, LineChart, DonutChart, Meter, RankBars, seriesColor, ChartFrame } from '../../charts'
 import { useData } from '../../state/store'
 import {
@@ -16,7 +19,7 @@ import {
 } from '../../core/finance'
 import { formatMoney, formatMoneyAxis, toEuro } from '../../core/money'
 import {
-  todayString, monthOf, formatMonth, monthLabelShort, lastMonths,
+  todayString, monthOf, formatDay, formatMonth, monthLabelShort, lastMonths,
   addMonthsToYearMonth, monthStart, monthEnd,
 } from '../../core/dates'
 
@@ -31,11 +34,14 @@ import {
  * der alten Seite nach.
  */
 export const OVERVIEW_CARD_DEFS: LayoutCardDef[] = [
+  { id: 'klaeren', title: 'Zu klären' },
+  { id: 'konten', title: 'Konten' },
   { id: 'monat', title: 'Dieser Monat' },
+  { id: 'letzte', title: 'Letzte Buchungen' },
   { id: 'budgets', title: 'Budgets' },
-  { id: 'chart_kategorie', title: 'Ausgaben nach Kategorie' },
+  { id: 'chart_kategorie', title: 'Nach Kategorie' },
   { id: 'verlauf', title: 'Verlauf' },
-  { id: 'vermoegen', title: 'Vermögen' },
+  { id: 'vermoegen', title: 'Vermögen', defaultVisible: false },
   { id: 'ausgaben_konto', title: 'Ausgaben nach Konto', defaultVisible: false },
 ]
 
@@ -100,6 +106,9 @@ export function Overview({ navigate, params }: { navigate: (r: string) => void; 
   ))
   const [verlauf, setVerlauf] = useState<'einaus' | 'sparen' | 'vermoegen'>('einaus')
 
+  const [katArt, setKatArt] = useState<'expense' | 'income'>('expense')
+  const klaeren = useKlaeren()
+
   const balances = useMemo(() => accountBalances(data.accounts, data.transactions), [data.accounts, data.transactions])
   const totals = useMemo(() => monthTotals(data.transactions, month), [data.transactions, month])
   const prev = useMemo(() => monthTotals(data.transactions, addMonthsToYearMonth(month, -1)), [data.transactions, month])
@@ -115,8 +124,8 @@ export function Overview({ navigate, params }: { navigate: (r: string) => void; 
     return netWorthSeries(data.accounts, data.transactions, months).filter((w) => !ab || w.month >= ab)
   }, [data.accounts, data.transactions, months, series])
   const byCat = useMemo(
-    () => totalsByCategory(data.transactions, data.categories, monthStart(month), monthEnd(month)),
-    [data.transactions, data.categories, month],
+    () => totalsByCategory(data.transactions, data.categories, monthStart(month), monthEnd(month), katArt),
+    [data.transactions, data.categories, month, katArt],
   )
   const byAcc = useMemo(
     () => totalsByAccount(data.transactions, data.accounts, monthStart(month), monthEnd(month)),
@@ -162,26 +171,81 @@ export function Overview({ navigate, params }: { navigate: (r: string) => void; 
   const layout = usePageLayout('finanzen_uebersicht2', OVERVIEW_CARD_DEFS, UEBERSICHT_UMZUG)
   const farbe = BEREICH_FARBE.finanzen
 
+  const konten = data.accounts.filter((a) => !a.deleted_at && a.is_active)
+  const letzte = data.transactions.filter((t) => !t.deleted_at && t.status === 'booked' && t.booked_on <= today && t.booked_on.startsWith(month))
+    .sort((a, b) => (a.booked_on === b.booked_on ? (a.created_at < b.created_at ? 1 : -1) : a.booked_on < b.booked_on ? 1 : -1)).slice(0, 6)
+  const katName = new Map(data.categories.map((c) => [c.id, c]))
+  const kontoName = new Map(data.accounts.map((a) => [a.id, a.name]))
+  const erwartet = isCurrentMonth ? Math.max(0, offeneEinnahmen.cents) : 0
+  const groesster = Math.max(totals.income + erwartet, totals.expense, 1)
+
   function renderCard(id: string): React.ReactNode {
     switch (id) {
+      case 'klaeren':
+        if (klaeren.anzahl === 0) return null
+        return (
+          <button key={id} className="klaer-hinweis karte-breit" onClick={() => navigate('#/finanzen/klaeren')}>
+            <Icon name="hinweis" size={18} />
+            <span>{klaeren.anzahl === 1 ? 'Eine Buchung ist noch zu klären' : `${klaeren.anzahl} Buchungen sind noch zu klären`}</span>
+            <Icon name="pfeil-rechts" size={16} />
+          </button>
+        )
+
+      case 'konten':
+        return (
+          <Card key={id} className="karte-breit" title="Konten" sub="Stand heute" icon="finanzen" farbe={farbe}
+            action={<button className="btn btn-sm btn-ghost" onClick={() => navigate('#/finanzen/konten')}>Verwalten <Icon name="pfeil-rechts" size={14} /></button>}>
+            <div className="kennzahlen-reihe">
+              <div className="kennzahl"><span className="kennzahl-name">Verfügbar</span><span className="kennzahl-wert">{money(avail)}</span></div>
+              <div className="kennzahl"><span className="kennzahl-name">Gespart</span><span className="kennzahl-wert">{money(saved)}</span></div>
+              <div className="kennzahl"><span className="kennzahl-name">Gesamt</span><span className="kennzahl-wert">{money(nw)}</span></div>
+            </div>
+            <div className="list kompakt mt12">
+              {konten.map((a) => {
+                const p = pruefStand(letztePruefung(data.accountChecks, a.id), today)
+                return (
+                  <button className="list-row" key={a.id} onClick={() => navigate(`#/finanzen/konten?konto=${a.id}`)}>
+                    <span className="avatar" style={{ background: a.color ?? 'var(--surface-3)' }}>{a.icon ?? '🏦'}</span>
+                    <span className="list-main">
+                      <span className="list-title">{a.name}</span>
+                      <span className={`list-sub${p.faellig ? ' warn' : ''}`}>{p.text}</span>
+                    </span>
+                    <span className="list-amount">{formatMoney(balances.get(a.id) ?? 0)}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </Card>
+        )
+
+      case 'letzte':
+        if (letzte.length === 0) return null
+        return (
+          <Card key={id} title="Letzte Buchungen" icon="finanzen" farbe={farbe}
+            action={<button className="btn btn-sm btn-ghost" onClick={() => navigate('#/finanzen/buchungen')}>Alle <Icon name="pfeil-rechts" size={14} /></button>}>
+            <div className="list kompakt">
+              {letzte.map((t) => (
+                <button className="list-row" key={t.id} onClick={() => navigate(`#/finanzen/buchungen?monat=${month}`)}>
+                  <span className="list-main">
+                    <span className="list-title">{t.merchant || t.description || (t.type === 'transfer' ? 'Umbuchung' : katName.get(t.category_id ?? '')?.name ?? 'Ohne Angabe')}</span>
+                    <span className="list-sub">{formatDay(t.booked_on, 'short')} · {kontoName.get(t.account_id) ?? '?'}{t.type === 'transfer' ? ` → ${kontoName.get(t.to_account_id ?? '') ?? '?'}` : ''}</span>
+                  </span>
+                  <span className={`list-amount ${t.type === 'income' ? 'up' : ''}`}>{t.type === 'income' ? '+' : t.type === 'expense' ? '−' : ''}{formatMoney(t.amount_cents)}</span>
+                </button>
+              ))}
+            </div>
+          </Card>
+        )
+
       case 'monat':
         return (
           <Card key={id} className="karte-breit" title={isCurrentMonth ? 'Dieser Monat' : formatMonth(month)} icon="finanzen" farbe={farbe}
             sub={isCurrentMonth ? `Tag ${forecast.elapsedDays} von ${forecast.totalDays}` : undefined}>
             <div className="kennzahlen-reihe vier">
               <div className="kennzahl">
-                <span className="kennzahl-name">{isCurrentMonth ? 'Bleibt voraussichtlich' : 'Übrig geblieben'}</span>
-                <span className="kennzahl-wert gross">{money(isCurrentMonth ? forecast.projectedSavings : quote.savings)}</span>
-                {isCurrentMonth && (
-                  <span className={`kennzahl-zusatz ${ampel.status === 'red' ? 'crit' : ampel.status === 'amber' ? 'warn' : ''}`}>
-                    {ampel.label}
-                  </span>
-                )}
-              </div>
-              <div className="kennzahl">
-                <span className="kennzahl-name">Verfügbar</span>
-                <span className="kennzahl-wert">{money(avail)}</span>
-                <span className="kennzahl-zusatz">ohne Sparkonten</span>
+                <span className="kennzahl-name">Eingenommen</span>
+                <span className="kennzahl-wert">{money(totals.income)}</span>
+                {erwartet > 0 && <span className="kennzahl-zusatz">noch {money(erwartet)} erwartet</span>}
               </div>
               <div className="kennzahl">
                 <span className="kennzahl-name">Ausgegeben</span>
@@ -193,18 +257,37 @@ export function Overview({ navigate, params }: { navigate: (r: string) => void; 
                 )}
               </div>
               <div className="kennzahl">
-                <span className="kennzahl-name">{quote.expected ? 'Sparquote · erwartet' : 'Sparquote'}</span>
-                <span className="kennzahl-wert">{quote.text.replace(' erwartet', '')}</span>
-                <span className="kennzahl-zusatz">{money(quote.savings)}</span>
+                <span className="kennzahl-name">{isCurrentMonth ? 'Übrig bisher' : 'Übrig geblieben'}</span>
+                <span className="kennzahl-wert">{money(totals.income - totals.expense)}</span>
               </div>
+              {isCurrentMonth ? (
+                <div className="kennzahl">
+                  <span className="kennzahl-name">Bleibt voraussichtlich</span>
+                  <span className="kennzahl-wert">{money(forecast.projectedSavings)}</span>
+                  <span className={`kennzahl-zusatz ${ampel.status === 'red' ? 'crit' : ampel.status === 'amber' ? 'warn' : ''}`}>{ampel.label}</span>
+                </div>
+              ) : (
+                <div className="kennzahl">
+                  <span className="kennzahl-name">Sparquote</span>
+                  <span className="kennzahl-wert">{quote.text}</span>
+                </div>
+              )}
+            </div>
+            <div className="einaus mt12">
+              {([['Ein', totals.income, 'ein'], ['Aus', totals.expense, 'aus']] as const).map(([name, wert, klasse]) => (
+                <div className="einaus-zeile" key={klasse}>
+                  <span>{name}</span>
+                  <span className="einaus-bahn"><span className={`einaus-balken ${klasse}`} style={{ width: `${(wert / groesster) * 100}%` }} /></span>
+                  <span className="mono">{formatMoney(wert)}</span>
+                </div>
+              ))}
             </div>
             {isCurrentMonth && (
               <div className="mt12">
-                <Meter percent={Math.min(100, (forecast.elapsedDays / forecast.totalDays) * 100)} status="neutral" />
-                <div className="mt8">
+                <div>
                   <Collapsible label="So wird gerechnet">
                     <div className="small muted">
-                      {ampel.sentence} Bisher {formatMoney(forecast.actualExpense)} ausgegeben
+                      {ampel.sentence} {quote.expected ? 'Erwartete Sparquote' : 'Sparquote'}: {quote.text.replace(' erwartet', '')}. Bisher {formatMoney(forecast.actualExpense)} ausgegeben
                       {forecast.plannedExpense > 0 && <>, {formatMoney(forecast.plannedExpense)} fest eingeplant</>}.
                       Die Hochrechnung setzt den bisherigen Tagesschnitt fort und ergibt
                       {' '}{formatMoney(forecast.projectedExpense)} Ausgaben bei {formatMoney(forecast.projectedIncome)} Einnahmen
@@ -236,28 +319,47 @@ export function Overview({ navigate, params }: { navigate: (r: string) => void; 
           </Card>
         )
 
-      case 'chart_kategorie':
+      case 'chart_kategorie': {
+        const ein = katArt === 'income'
+        const summe = ein ? totals.income : totals.expense
+        const wort = ein ? 'Einnahmen' : 'Ausgaben'
         return (
-          <Card key={id} title="Ausgaben nach Kategorie" icon="finanzen" farbe={farbe}
-            sub={byCat.length ? `${formatMonth(month, true)} · ${formatMoney(totals.expense)}` : undefined}>
+          <Card key={id} title="Nach Kategorie" icon="finanzen" farbe={farbe}
+            sub={byCat.length ? `${formatMonth(month, true)} · ${formatMoney(summe)}` : undefined}
+            action={<Segment label="Art" value={katArt} onChange={setKatArt} options={[
+              { value: 'expense', label: 'Ausgaben' }, { value: 'income', label: 'Einnahmen' },
+            ]} />}>
             {byCat.length ? (
-              <ChartFrame title={`Ausgaben nach Kategorie · ${formatMonth(month)}`}
-                sub={`${formatMoney(totals.expense)} gesamt`}>
-                {({ gross }) => (
-                  <DonutChart
-                    slices={ringSegmente(byCat, gross ? 12 : 7)}
-                    size={gross ? 240 : 150}
-                    thickness={gross ? 30 : 20}
-                    centerLabel="Ausgaben"
-                    centerValue={formatMoney(totals.expense, { compact: true })}
-                    maxLegend={gross ? 13 : 8}
-                    formatValue={(v) => formatMoney(v)}
-                  />
-                )}
-              </ChartFrame>
-            ) : <Empty kompakt title="Keine Ausgaben in diesem Monat." />}
+              <>
+                <ChartFrame title={`${wort} nach Kategorie · ${formatMonth(month)}`} sub={`${formatMoney(summe)} gesamt`}>
+                  {({ gross }) => (
+                    <DonutChart
+                      slices={ringSegmente(byCat, gross ? 12 : 7)}
+                      size={gross ? 240 : 150}
+                      thickness={gross ? 30 : 20}
+                      centerLabel={wort}
+                      centerValue={formatMoney(summe, { compact: true })}
+                      maxLegend={gross ? 13 : 0}
+                      formatValue={(v) => formatMoney(v)}
+                    />
+                  )}
+                </ChartFrame>
+                <div className="list kompakt mt8">
+                  {byCat.map((c, i) => (
+                    <button className="list-row" key={c.categoryId ?? 'ohne'}
+                      onClick={() => navigate(`#/finanzen/buchungen?art=${katArt}&monat=${month}&kategorie=${c.categoryId ?? '__none__'}`)}>
+                      <span className="dot" style={{ background: i < 7 ? c.color ?? seriesColor(i) : 'var(--text-muted)' }} />
+                      <span className="list-main"><span className="list-title">{c.name}</span></span>
+                      <span className="small muted">{Math.round((c.amount / Math.max(1, summe)) * 100)} %</span>
+                      <span className="list-amount">{formatMoney(c.amount)}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : <Empty kompakt title={`Keine ${wort} in diesem Monat.`} />}
           </Card>
         )
+      }
 
       case 'verlauf':
         return (
@@ -329,8 +431,11 @@ export function Overview({ navigate, params }: { navigate: (r: string) => void; 
   }
 
   const karten = layout.visibleCards.map((c) => ({ id: c.id, knoten: renderCard(c.id) })).filter((k) => k.knoten)
-  const breit = karten.filter((k) => k.id === 'monat')
-  const rest = karten.filter((k) => k.id !== 'monat')
+  // Was zuerst beantwortet wird, steht immer oben: Ist alles geklärt, wie viel
+  // ist da, wie läuft der Monat. Darunter gilt die eigene Reihenfolge.
+  const OBEN = ['klaeren', 'konten', 'monat']
+  const breit = OBEN.map((id) => karten.find((k) => k.id === id)).filter((k): k is (typeof karten)[number] => !!k)
+  const rest = karten.filter((k) => !OBEN.includes(k.id))
 
   return (
     <div className="stapel">

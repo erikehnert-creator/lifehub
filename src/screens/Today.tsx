@@ -37,6 +37,7 @@ import { generateInsights, STATISTICAL_DISCLAIMER } from '../core/insights'
 import { goalProgress } from '../core/goals'
 import { currentValueForGoal } from './goalHelpers'
 import { nextOccurrence } from '../core/recurrence'
+import { useKlaeren } from './finance/Klaeren'
 import { TagesplanKarte, Demnaechst } from '../ui/tagesplan'
 import { Icon, BEREICH_FARBE } from '../ui/icons'
 import { useAutomatikMeldungen, automatikMeldungVerwerfen } from '../state/meldungen'
@@ -82,6 +83,7 @@ export function TodayScreen({ navigate, openQuickAdd }: { navigate: (r: string) 
   const today = todayString()
   const month = monthOf(today)
   const meldungen = useAutomatikMeldungen()
+  const klaeren = useKlaeren()
 
   const balances = useMemo(() => accountBalances(data.accounts, data.transactions), [data.accounts, data.transactions])
   const budgets = useMemo(() => budgetProgress(data.budgets, data.transactions, data.categories, month, today), [data.budgets, data.transactions, data.categories, month, today])
@@ -212,6 +214,13 @@ export function TodayScreen({ navigate, openQuickAdd }: { navigate: (r: string) 
                 ) : <span className="kennzahl-wert klein muted">keine in 14 Tagen</span>}
               </div>
             </div>
+            {klaeren.anzahl > 0 && (
+              <button className="klaer-hinweis mt12" onClick={() => navigate('#/finanzen/klaeren')}>
+                <Icon name="hinweis" size={16} />
+                <span>{klaeren.anzahl === 1 ? 'Eine Buchung klären' : `${klaeren.anzahl} Buchungen klären`}</span>
+                <Icon name="pfeil-rechts" size={14} />
+              </button>
+            )}
             {budgets.filter((b) => b.status === 'red').slice(0, 2).map((b) => (
               <div key={b.budget.id} className="warnzeile">
                 Budget {b.categoryName}: {Math.round(b.usedPercent)} % aufgebraucht

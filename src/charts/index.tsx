@@ -376,7 +376,7 @@ export function DonutChart({
   const gap = total > 0 ? Math.min(0.08, 2.5 / r) : 0
 
   return (
-    <div className="chart-wrap" ref={ref} style={{ display: 'flex', gap: 18, alignItems: 'center', flexWrap: 'wrap' }}>
+    <div className="chart-wrap" ref={ref} style={{ display: 'flex', gap: 18, alignItems: 'center', justifyContent: maxLegend ? undefined : 'center', flexWrap: 'wrap' }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Ringdiagramm" style={{ flex: 'none' }}>
         <circle cx={c} cy={c} r={r} fill="none" stroke="var(--surface-2)" strokeWidth={thickness} />
         {total > 0 && slices.map((s, i) => {
@@ -388,6 +388,9 @@ export function DonutChart({
           angle += frac * Math.PI * 2
           const x1 = c + r * Math.cos(start), y1 = c + r * Math.sin(start)
           const x2 = c + r * Math.cos(end), y2 = c + r * Math.sin(end)
+          // Ein einziger Anteil ist ein voller Kreis – ein Bogen mit gleichem
+          // Anfang und Ende würde gar nicht gezeichnet.
+          if (frac > 0.9999) return <circle key={i} cx={c} cy={c} r={r} fill="none" stroke={s.color ?? seriesColor(i)} strokeWidth={thickness} />
           const large = sweep > Math.PI ? 1 : 0
           return (
             <path key={i} d={`M${x1},${y1} A${r},${r} 0 ${large},1 ${x2},${y2}`}
@@ -403,7 +406,7 @@ export function DonutChart({
           </>
         )}
       </svg>
-      <div className="legend" style={{ flexDirection: 'column', gap: 6, marginTop: 0, flex: 1, minWidth: 140 }}>
+      {maxLegend > 0 && <div className="legend" style={{ flexDirection: 'column', gap: 6, marginTop: 0, flex: 1, minWidth: 140 }}>
         {slices.slice(0, maxLegend).map((s, i) => (
           <span className="legend-item" key={s.label} style={{ width: '100%' }}>
             <span className="legend-swatch" style={{ background: s.color ?? seriesColor(i) }} />
@@ -412,7 +415,7 @@ export function DonutChart({
             <span className="mono muted">{total > 0 ? Math.round((s.value / total) * 100) : 0} %</span>
           </span>
         ))}
-      </div>
+      </div>}
       {node}
     </div>
   )

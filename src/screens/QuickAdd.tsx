@@ -3,13 +3,14 @@
  * Ziel: vom Öffnen bis "gespeichert" in wenigen Sekunden und ≤ 4 Interaktionen.
  */
 import React, { useMemo, useState } from 'react'
-import { Modal, Field, Chips, DurationInput, MoneyInput, Confirm } from '../ui/components'
+import { Modal, Field, Chips, DurationInput, MoneyInput, Confirm, Collapsible } from '../ui/components'
 import { AttachmentList } from '../ui/attachments'
 import { useData, useMutations } from '../state/store'
 import { parseAmountToCents, formatMoney, centsToInput } from '../core/money'
 import { todayString, formatDay, addDays } from '../core/dates'
 import { defaultShowFrom } from '../core/planner'
 import { topMerchants, angezeigtesKonto, buchungProblem } from '../core/finance'
+import { bestaetigt, haeufigeKaeufe, vorschlagFuer } from '../core/buchen'
 import type { Transaction, TransactionType } from '../core/types'
 import { prepareFile, formatBytes } from '../io/files'
 import { TerminEditor } from './Calendar'
@@ -121,6 +122,20 @@ export function TransactionForm({ tx, onDone, defaultType, defaultAccountId, def
   const cats = data.categories.filter((c) => !c.deleted_at && c.kind === (type === 'income' ? 'income' : 'expense'))
   const merchantLabel = type === 'income' ? 'Von' : 'Händler / Empfänger'
   const suggestions = useMemo(() => topMerchants(data.transactions, type), [data.transactions, type])
+  const hatBeleg = !!tx && data.attachments.some((a: any) => !a.deleted_at && a.entity_type === 'transactions' && a.entity_id === tx.id)
+  // Was beim letzten Mal bei diesem Laden galt. Die eigene Wahl geht immer vor.
+  const [selbstGewaehlt, setSelbstGewaehlt] = useState({ konto: !!tx || !!defaultAccountId, kategorie: !!tx?.category_id })
+  const haeufig = useMemo(
+    () => (tx || type !== 'expense' ? [] : haeufigeKaeufe(data.transactions, todayString())),
+    [tx, type, data.transactions])
+  const haendlerSetzen = (name: string, konto?: string) => {
+    setMerchant(name)
+    if (isTransfer) return
+    const v = vorschlagFuer(name, type, data.transactions)
+    if (!selbstGewaehlt.kategorie) setCategoryId(v?.category_id ?? '')
+    const vorschlagKonto = konto ?? v?.account_id
+    if (!selbstGewaehlt.konto && vorschlagKonto && konten.some((a) => a.id === vorschlagKonto)) setAccountId(vorschlagKonto)
+  }
 
   const cents = parseAmountToCents(amount)
   const problem = buchungProblem({ type, amountCents: cents, accountId: vonKonto, toAccountId: zielKonto })
@@ -147,7 +162,7 @@ export function TransactionForm({ tx, onDone, defaultType, defaultAccountId, def
       category_id: isTransfer ? null : (categoryId || null),
       merchant: merchant || null, description: description || null, note: note || null,
       status, recurring_id: tx?.recurring_id ?? null, import_batch_id: tx?.import_batch_id ?? null,
-      external_ref: tx?.external_ref ?? null,
+      external_ref: bestaetigt(tx?.external_ref ?? null),
     }
     if (tx) {
       m.patch('transactions', tx.id, payload, 'Buchung geändert')
@@ -182,8 +197,23 @@ export function TransactionForm({ tx, onDone, defaultType, defaultAccountId, def
         </Field>
         <Field label="Datum"><input className="input" type="date" value={day} onChange={(e) => setDay(e.target.value)} /></Field>
       </div>
+      <Field label={merchantLabel}>
+        <input className="input" value={merchant} onChange={(e) => haendlerSetzen(e.target.value)} placeholder="z. B. REWE" />
+        {(haeufig.length > 0 || suggestions.length > 0) && (
+          <div className="chips mt8">
+            {haeufig.map((h) => (
+              <button key={`${h.merchant}|${h.account_id}`} type="button" className="chip sm" onClick={() => haendlerSetzen(h.merchant, h.account_id)}>
+                {h.merchant}{konten.length > 1 ? ` · ${konten.find((a) => a.id === h.account_id)?.name ?? ''}` : ''}
+              </button>
+            ))}
+            {haeufig.length === 0 && suggestions.map((s) => (
+              <button key={s} type="button" className="chip sm" onClick={() => haendlerSetzen(s)}>{s}</button>
+            ))}
+          </div>
+        )}
+      </Field>
       <Field label={isTransfer ? 'Von Konto' : 'Konto'}>
-        <select className="select" value={vonKonto} onChange={(e) => setAccountId(e.target.value)}>
+        <select className="select" value={vonKonto} onChange={(e) => { setAccountId(e.target.value); setSelbstGewaehlt((s) => ({ ...s, konto: true })) }}>
           {konten.map((a) => <option key={a.id} value={a.id}>{a.icon ? a.icon + ' ' : ''}{a.name}</option>)}
         </select>
       </Field>
@@ -195,64 +225,55 @@ export function TransactionForm({ tx, onDone, defaultType, defaultAccountId, def
         </Field>
       ) : (
         <Field label="Kategorie">
-          <select className="select" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+          <select className="select" value={categoryId} onChange={(e) => { setCategoryId(e.target.value); setSelbstGewaehlt((s) => ({ ...s, kategorie: true })) }}>
             <option value="">Ohne Kategorie</option>
             {cats.map((c) => <option key={c.id} value={c.id}>{c.icon ? c.icon + ' ' : ''}{c.name}</option>)}
           </select>
         </Field>
       )}
-      <Field label={merchantLabel}>
-        <input className="input" value={merchant} onChange={(e) => setMerchant(e.target.value)} placeholder="z. B. REWE" />
-        {suggestions.length > 0 && (
-          <div className="chips mt8">
-            {suggestions.map((s) => (
-              <button key={s} type="button" className="chip sm" onClick={() => setMerchant(s)}>{s}</button>
-            ))}
-          </div>
-        )}
-      </Field>
-      <Field label="Beschreibung"><input className="input" value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
-      <Field label="Notiz"><textarea className="textarea" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-      <Field label="Status" hint="Geplante Buchungen zählen nicht in Salden und Statistik, erscheinen aber in der Prognose.">
-        <Chips
-          options={[{ value: 'booked', label: 'Gebucht' }, { value: 'planned', label: 'Geplant' }, { value: 'void', label: 'Storniert' }]}
-          value={status} onChange={(v) => setStatus(v as any)} />
-      </Field>
-
-      {tx ? (
-        <AttachmentList entityType="transactions" entityId={tx.id} />
-      ) : (
-        <Field label="Beleg">
-          {file ? (
-            <>
-              {file.mime_type.startsWith('image/') ? (
-                <img src={file.data_url} alt="Beleg"
-                  style={{ width: '100%', maxHeight: '30vh', objectFit: 'contain', borderRadius: 10, background: 'var(--surface-2)' }} />
-              ) : (
-                <div className="hint-box">📄 {file.filename}</div>
-              )}
-              <div className="row mt8 small muted">
-                <span>{file.filename} · {formatBytes(file.size_bytes)}</span>
-                <button className="btn btn-sm btn-ghost" type="button" onClick={() => setFile(null)}>Entfernen</button>
-              </div>
-            </>
-          ) : (
-            <div className="row" style={{ gap: 8 }}>
-              <button className="btn btn-sm" type="button" disabled={fileBusy}
-                onClick={() => { if (fileRef.current) { fileRef.current.setAttribute('capture', 'environment'); fileRef.current.click() } }}>
-                {fileBusy ? 'Wird gelesen …' : '📷 Foto aufnehmen'}
-              </button>
-              <button className="btn btn-sm" type="button" disabled={fileBusy}
-                onClick={() => { if (fileRef.current) { fileRef.current.removeAttribute('capture'); fileRef.current.click() } }}>
-                📎 Datei wählen
-              </button>
-            </div>
-          )}
-          <input ref={fileRef} type="file" accept="image/*,application/pdf" hidden
-            onChange={(e) => { void pickFile(e.target.files) }} />
-          {fileError && <div className="hint-box mt8" style={{ color: 'var(--critical)' }}>{fileError}</div>}
+      <Field label="Wofür?"><input className="input" value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+      <Collapsible label="Notiz, Status, Beleg" defaultOpen={!!tx && (!!tx.note || tx.status !== 'booked' || hatBeleg)}>
+        <Field label="Notiz"><textarea className="textarea" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        <Field label="Status" hint="Geplante Buchungen zählen nicht in Salden und Statistik, erscheinen aber in der Prognose.">
+          <Chips
+            options={[{ value: 'booked', label: 'Gebucht' }, { value: 'planned', label: 'Geplant' }, { value: 'void', label: 'Storniert' }]}
+            value={status} onChange={(v) => setStatus(v as any)} />
         </Field>
-      )}
+        {tx ? (
+          <AttachmentList entityType="transactions" entityId={tx.id} />
+        ) : (
+          <Field label="Beleg">
+            {file ? (
+              <>
+                {file.mime_type.startsWith('image/') ? (
+                  <img src={file.data_url} alt="Beleg"
+                    style={{ width: '100%', maxHeight: '30vh', objectFit: 'contain', borderRadius: 10, background: 'var(--surface-2)' }} />
+                ) : (
+                  <div className="hint-box">📄 {file.filename}</div>
+                )}
+                <div className="row mt8 small muted">
+                  <span>{file.filename} · {formatBytes(file.size_bytes)}</span>
+                  <button className="btn btn-sm btn-ghost" type="button" onClick={() => setFile(null)}>Entfernen</button>
+                </div>
+              </>
+            ) : (
+              <div className="row" style={{ gap: 8 }}>
+                <button className="btn btn-sm" type="button" disabled={fileBusy}
+                  onClick={() => { if (fileRef.current) { fileRef.current.setAttribute('capture', 'environment'); fileRef.current.click() } }}>
+                  {fileBusy ? 'Wird gelesen …' : '📷 Foto aufnehmen'}
+                </button>
+                <button className="btn btn-sm" type="button" disabled={fileBusy}
+                  onClick={() => { if (fileRef.current) { fileRef.current.removeAttribute('capture'); fileRef.current.click() } }}>
+                  📎 Datei wählen
+                </button>
+              </div>
+            )}
+            <input ref={fileRef} type="file" accept="image/*,application/pdf" hidden
+              onChange={(e) => { void pickFile(e.target.files) }} />
+            {fileError && <div className="hint-box mt8" style={{ color: 'var(--critical)' }}>{fileError}</div>}
+          </Field>
+        )}
+      </Collapsible>
 
       {problem && <div className="hint-box mt8 small">{problem}</div>}
       <div className="row mt16">

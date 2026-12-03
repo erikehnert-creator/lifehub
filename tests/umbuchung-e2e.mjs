@@ -81,9 +81,8 @@ async function main() {
   await page.reload()
   await warteAuf(page, HAT_APP, 40000, 'Finanzseite')
   await page.waitForTimeout(1500)
+  // In den Finanzen öffnet das Plus gleich die Buchung.
   await page.locator('.fab').first().click()
-  await page.waitForTimeout(400)
-  await page.locator('.modal button', { hasText: 'Buchung' }).first().click()
   await page.waitForTimeout(400)
 
   await page.locator('.modal .chip', { hasText: 'Transfer' }).first().click()

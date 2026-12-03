@@ -15,14 +15,17 @@ import { BudgetsTab } from './finance/Budgets'
 import { RecurringTab } from './finance/Recurring'
 import { FinanceDayTab } from './finance/FinanceDay'
 import { InvestmentsTab } from './finance/Investments'
+import { KlaerenTab, useKlaeren } from './finance/Klaeren'
 
 
 export function FinanceScreen({ sub, params, navigate, openQuickAdd }: {
   sub: string; params?: Record<string, string>; navigate: (r: string) => void; openQuickAdd: (kind?: any) => void
 }) {
+  const { anzahl } = useKlaeren()
   const tabs = [
     { key: '', label: 'Übersicht' },
     { key: 'buchungen', label: 'Buchungen' },
+    { key: 'klaeren', label: anzahl ? `Klären (${anzahl})` : 'Klären' },
     { key: 'konten', label: 'Konten' },
     { key: 'budgets', label: 'Budgets' },
     { key: 'wiederkehrend', label: 'Wiederkehrend' },
@@ -43,7 +46,8 @@ export function FinanceScreen({ sub, params, navigate, openQuickAdd }: {
       <Tabs tabs={tabs} active={sub} onChange={(k) => navigate(`#/finanzen${k ? '/' + k : ''}`)} />
       {sub === '' && <Overview navigate={navigate} params={p} />}
       {sub === 'buchungen' && <TransactionsTab openQuickAdd={openQuickAdd} params={p} />}
-      {sub === 'konten' && <AccountsTab />}
+      {sub === 'konten' && <AccountsTab params={p} />}
+      {sub === 'klaeren' && <KlaerenTab />}
       {sub === 'budgets' && <BudgetsTab />}
       {sub === 'wiederkehrend' && <RecurringTab />}
       {sub === 'finanztag' && <FinanceDayTab navigate={navigate} params={p} />}

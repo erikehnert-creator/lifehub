@@ -392,8 +392,10 @@ export function mergeRows(
       continue
     }
 
-    // Längere Texte nicht stillschweigend verwerfen
-    if (typeof localValue === 'string' && typeof remoteValue === 'string' &&
+    // Längere Texte nicht stillschweigend verwerfen. JSON-Spalten ausgenommen:
+    // Zwei aneinandergehängte Fassungen kann niemand mehr lesen (passiert mit
+    // `layout_prefs`, gefunden am 03.12.2026) – dort gewinnt die jüngere.
+    if (!key.endsWith('_json') && typeof localValue === 'string' && typeof remoteValue === 'string' &&
         localValue.length > 40 && remoteValue.length > 40 && localValue !== remoteValue) {
       merged[key] = `${localValue}\n⟨⟨⟨ getrennt bearbeitet ⟩⟩⟩\n${remoteValue}`
       conflicted.push(key)

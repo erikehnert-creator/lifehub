@@ -563,7 +563,7 @@ function Shell() {
         </div>
       </main>
 
-      <button className="fab" onClick={() => openQuickAdd()} aria-label="Neu erfassen"><Icon name="plus" size={26} /></button>
+      <button className="fab" onClick={() => openQuickAdd(route.area === 'finanzen' ? 'transaction' : undefined)} aria-label="Neu erfassen"><Icon name="plus" size={26} /></button>
 
       <nav className="mobile-nav" aria-label="Hauptnavigation">
         {NAV.map((n) => (

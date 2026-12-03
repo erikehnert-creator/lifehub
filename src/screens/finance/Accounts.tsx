@@ -10,10 +10,12 @@ import {
 } from '../../core/finance'
 import { formatMoney, formatMoneyAxis, parseAmountToCents, toEuro, centsToInput } from '../../core/money'
 import {
-  todayString, monthOf, formatDay, monthLabelShort, lastMonths,
+  addDays, todayString, monthOf, formatDay, monthLabelShort, lastMonths,
   addMonthsToYearMonth, monthStart, monthEnd,
 } from '../../core/dates'
 import type { Account, Transaction } from '../../core/types'
+import { pruefStand } from '../../core/buchen'
+import { ursachen } from '../../core/kassensturz'
 import { TransactionForm } from '../QuickAdd'
 
 export const ACCOUNT_TYPES: { value: string; label: string }[] = [
@@ -29,11 +31,18 @@ export const ACCOUNT_TYPES: { value: string; label: string }[] = [
 
 /* ---------------------------------------------------------------- Konten */
 
-export function AccountsTab() {
+/** Wann stimmte dieses Konto zuletzt mit Auszug oder Karten-App überein? */
+export function letztePruefung(checks: any[], accountId: string): { day: string } | null {
+  return checks.filter((c) => !c.deleted_at && c.account_id === accountId)
+    .sort((a, b) => (a.day < b.day ? 1 : -1))[0] ?? null
+}
+
+export function AccountsTab({ params = {} }: { params?: Record<string, string> }) {
   const data = useData()
   const [editing, setEditing] = useState<Account | 'new' | null>(null)
   const [reconcile, setReconcile] = useState<Account | null>(null)
-  const [detail, setDetail] = useState<Account | null>(null)
+  const [detail, setDetail] = useState<Account | null>(
+    () => data.accounts.find((a) => !a.deleted_at && a.id === params.konto) ?? null)
 
   const balances = useMemo(() => accountBalances(data.accounts, data.transactions), [data.accounts, data.transactions])
   const accounts = data.accounts.filter((a) => !a.deleted_at)
@@ -60,7 +69,7 @@ export function AccountsTab() {
               </span>
               <span style={{ textAlign: 'right' }}>
                 <span className="stat-value sm mono" style={{ display: 'block' }}>{formatMoney(balances.get(a.id) ?? 0)}</span>
-                <span className="small muted">Start {formatMoney(a.opening_balance_cents)}</span>
+                <span className="small muted">{pruefStand(letztePruefung(data.accountChecks, a.id), todayString()).text}</span>
               </span>
               <span className="muted" style={{ marginLeft: 6 }}>›</span>
             </button>
@@ -76,7 +85,7 @@ export function AccountsTab() {
         onEdit={() => { setEditing(detail); setDetail(null) }}
         onReconcile={() => { setReconcile(detail); setDetail(null) }} />}
       {editing && <AccountEditor account={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
-      {reconcile && <ReconcileDialog account={reconcile} current={balances.get(reconcile.id) ?? 0} onClose={() => setReconcile(null)} />}
+      {reconcile && <ReconcileDialog account={reconcile} onClose={() => setReconcile(null)} />}
     </>
   )
 }
@@ -316,37 +325,103 @@ function AccountEditor({ account, onClose }: { account: Account | null; onClose:
   )
 }
 
-function ReconcileDialog({ account, current, onClose }: { account: Account; current: number; onClose: () => void }) {
+/**
+ * Kassensturz: Stand laut Auszug oder Karten-App eingeben. Stimmt er, wird
+ * das vermerkt. Stimmt er nicht, sucht LifeHub zuerst die Ursache – eine
+ * Korrekturbuchung ist nur der letzte Ausweg.
+ */
+function ReconcileDialog({ account, onClose }: { account: Account; onClose: () => void }) {
+  const data = useData()
   const m = useMutations()
-  const [actual, setActual] = useState(centsToInput(current))
+  const heute = todayString()
+  const [tag, setTag] = useState(heute)
+  const [actual, setActual] = useState('')
+  const [eintragen, setEintragen] = useState(false)
+  const [bearbeiten, setBearbeiten] = useState<Transaction | null>(null)
+  const current = accountBalance(account, data.transactions, tag)
   const actualCents = parseAmountToCents(actual)
   const diff = actualCents === null ? 0 : actualCents - current
+  const gruende = useMemo(
+    () => ursachen(data.transactions, account.id, diff, addDays(tag, -120), tag).slice(0, 5),
+    [data.transactions, account.id, diff, tag],
+  )
+
+  const pruefung = (correctionId: string | null) => m.create('account_checks', {
+    account_id: account.id, day: tag, expected_cents: current, actual_cents: actualCents!, correction_id: correctionId, note: null,
+  })
+  const stimmt = () => { pruefung(null); m.toast(`${account.name} stimmt`); onClose() }
+  const korrigieren = () => {
+    m.batch(() => pruefung(m.create('transactions', {
+      type: diff > 0 ? 'income' : 'expense', booked_on: tag,
+      amount_cents: Math.abs(diff), currency: 'EUR', account_id: account.id, to_account_id: null,
+      category_id: null, merchant: null, description: 'Korrektur Kassensturz', note: null, status: 'booked',
+    })))
+    m.toast('Korrektur gebucht')
+    onClose()
+  }
+
+  if (eintragen) {
+    return (
+      <Modal open title="Fehlende Buchung eintragen" onClose={() => setEintragen(false)}>
+        <TransactionForm onDone={() => setEintragen(false)} defaultAccountId={account.id}
+          defaultType={diff > 0 ? 'income' : 'expense'} defaultAmountCents={Math.abs(diff)} />
+      </Modal>
+    )
+  }
+  if (bearbeiten) {
+    return (
+      <Modal open title="Buchung bearbeiten" onClose={() => setBearbeiten(null)}>
+        <TransactionForm tx={bearbeiten} onDone={() => setBearbeiten(null)} />
+      </Modal>
+    )
+  }
 
   return (
     <Modal open title={`Kassensturz · ${account.name}`} onClose={onClose}
       footer={<>
         <button className="btn" onClick={onClose}>Abbrechen</button>
-        <button className="btn btn-primary" disabled={diff === 0 || actualCents === null}
-          onClick={() => {
-            m.create('transactions', {
-              type: diff > 0 ? 'income' : 'expense', booked_on: todayString(),
-              amount_cents: Math.abs(diff), currency: 'EUR', account_id: account.id,
-              category_id: null, description: 'Korrektur Kassensturz', status: 'booked',
-            }, 'Korrekturbuchung angelegt')
-            onClose()
-          }}>Differenz buchen</button>
+        <span style={{ flex: 1 }} />
+        {actualCents !== null && diff === 0 && <button className="btn btn-primary" onClick={stimmt}>Stimmt</button>}
+        {diff !== 0 && <button className="btn btn-primary" onClick={() => setEintragen(true)}>Fehlende Buchung eintragen</button>}
       </>}>
-      <div className="hint-box">
-        Rechnerischer Stand: <strong>{formatMoney(current)}</strong>.
-        Trage ein, was tatsächlich vorhanden ist – die Differenz wird als Korrekturbuchung erfasst.
+      <div className="grid grid-2 keep2">
+        <Field label="Stand laut Auszug/App">
+          <MoneyInput value={actual} onChange={setActual} autoFocus allowNegative />
+        </Field>
+        <Field label="Stand vom">
+          <input className="input" type="date" value={tag} max={heute} onChange={(e) => { if (e.target.value) setTag(e.target.value) }} />
+        </Field>
       </div>
-      <Field label="Tatsächlicher Stand">
-        <MoneyInput value={actual} onChange={setActual} autoFocus allowNegative />
-      </Field>
-      {actualCents !== null && (
-        <div className="stat">
-          <span className="stat-label">Differenz</span>
-          <span className={`stat-value sm mono ${diff === 0 ? '' : diff > 0 ? 'up' : 'down'}`}>{formatMoney(diff, { sign: true })}</span>
+      <div className="kennzeilen">
+        <div className="kennzeile"><span className="kennzeile-name">In LifeHub</span><span className="kennzeile-wert">{formatMoney(current)}</span></div>
+        {actualCents !== null && (
+          <div className="kennzeile">
+            <span className="kennzeile-name">Unterschied</span>
+            <span className="kennzeile-wert">{diff === 0 ? 'keiner, stimmt' : formatMoney(diff, { sign: true })}</span>
+          </div>
+        )}
+      </div>
+      {diff !== 0 && (
+        <div className="mt12">
+          {gruende.length > 0 && (
+            <>
+              <div className="field-label">Mögliche Ursache: antippen und prüfen</div>
+              <div className="list">
+                {gruende.map((g) => (
+                  <button className="list-row" key={g.tx.id} onClick={() => setBearbeiten(g.tx)}>
+                    <span className="list-main">
+                      <span className="list-title">{g.tx.merchant || g.tx.description || 'Buchung'} · {formatMoney(g.tx.amount_cents)}</span>
+                      <span className="list-sub">
+                        {formatDay(g.tx.booked_on)} · {g.art === 'zuviel' ? 'doppelt oder zu viel?'
+                          : g.art === 'richtung' ? 'Einnahme und Ausgabe vertauscht?' : `Zahlendreher? ${formatMoney(g.neuerBetrag!)}`}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          <button className="btn btn-sm btn-ghost mt12" onClick={korrigieren}>Nichts gefunden: als Korrektur buchen</button>
         </div>
       )}
     </Modal>

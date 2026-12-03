@@ -57,6 +57,8 @@ export interface AppSettings {
    * Standardanordnung dieser Seite (siehe resolveLayout in core/layout.ts).
    */
   layout_prefs: Record<string, LayoutPref>
+  /** Buchungspaare, die gleich aussehen, aber laut Nutzer zwei Käufe sind. */
+  keine_doppelten: string[]
   finance_day_interval: 'weekly' | 'monthly'
   sync_url: string
   sync_key: string
@@ -92,6 +94,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   month_start_day: 1,
   user_name: '',
   layout_prefs: {},
+  keine_doppelten: [],
   finance_day_interval: 'monthly',
   sync_url: '',
   sync_key: '',
@@ -266,7 +269,8 @@ function ladeEinstellungen(): AppSettings {
   const rows = list<{ key: string; value_json: string }>('settings')
   const settings: any = { ...DEFAULT_SETTINGS }
   for (const r of rows) {
-    try { settings[r.key] = JSON.parse(r.value_json) } catch { /* defekter Eintrag wird ignoriert */ }
+    // Altlast: aneinandergehängte Fassungen (siehe mergeRows). Die erste gilt.
+    try { settings[r.key] = JSON.parse(String(r.value_json).split('\n⟨⟨⟨')[0]) } catch { /* defekter Eintrag wird ignoriert */ }
   }
   return settings as AppSettings
 }

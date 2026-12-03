@@ -8,4 +8,5 @@ export {
 } from './erinnerungen'
 export { tagesplan, offeneAnzahl, demnaechst } from './tagesplan'
 export { toggleTaskPatch, progressPatch, dringlichkeit } from './planner'
+export { AUTO, betragAusText, haendlerKern, vorschlagFuer } from './buchen'
 export { addDays, formatDay, weekdayLong, weekdayShort, relativeDay } from './dates'

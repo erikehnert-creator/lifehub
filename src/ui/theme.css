@@ -1985,3 +1985,29 @@ table.data tbody tr:hover { background: var(--surface-2); }
   .tag-leiste-art { margin-left: 0; flex-basis: 100%; }
   .tag-leiste-art .select { width: 100% !important; }
 }
+
+/* ------------------------------------------ Finanzen: Überblick und Klären */
+.klaer-hinweis {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 10px 12px; border-radius: var(--r-sm); min-height: 44px;
+  background: var(--surface-2); border: 1px solid var(--border); font-weight: 560; color: var(--text);
+}
+.klaer-hinweis > span { flex: 1; min-width: 0; }
+.klaer-hinweis svg { color: var(--warn-text); flex: 0 0 auto; }
+.klaer-karte { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.klaer-karte:last-child { border-bottom: 0; padding-bottom: 0; }
+.klaer-karte button.list-main { padding: 0; min-height: 44px; }
+.klaer-zeile { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.klaer-andere { width: auto; max-width: 150px; padding-top: 4px; padding-bottom: 4px; font-size: 13px; }
+.list.kompakt .list-row > .dot { flex: 0 0 auto; }
+.list-sub.warn { color: var(--warn-text); }
+.liste-gruppe.mit-summe { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.liste-summe { display: flex; gap: 10px; font-variant-numeric: tabular-nums; text-transform: none; letter-spacing: 0; }
+.liste-summe .up { color: var(--good-text); }
+.einaus { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.einaus-zeile { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 10px; color: var(--text-muted); }
+.einaus-zeile .mono { color: var(--text); min-width: 88px; text-align: right; }
+.einaus-bahn { height: 10px; border-radius: 5px; background: var(--surface-3); overflow: hidden; }
+.einaus-balken { display: block; height: 100%; border-radius: 5px; }
+.einaus-balken.ein { background: var(--good-text); }
+.einaus-balken.aus { background: var(--text-muted); }

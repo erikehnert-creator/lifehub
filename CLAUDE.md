@@ -35,7 +35,7 @@ auszuführen – ohne das bleibt die neue Spalte nur lokal vorhanden.
 
 ## Vor jedem Commit
 
-`npm test` muss grün sein (aktuell 2.227 Tests). `npx tsc --noEmit` muss fehlerfrei
+`npm test` muss grün sein (aktuell 2.263 Tests). `npx tsc --noEmit` muss fehlerfrei
 sein.
 
 Auf Eriks Rechner sind es **2.134**: `tests/turnen-vergleich-echt.test.ts` rechnet
@@ -1064,3 +1064,23 @@ node tests/widget-e2e.mjs                          # Liste des Widgets: anzeigen
 
 Fehlt Playwrights Browserfassung: `node --import ./tests/_vorhandener-browser.mjs tests/<name>.mjs`. Bricht eine
 Pruefung mit `EACCES 127.0.0.1:54xxx` ab, hat Windows den Port gesperrt - Portnummer voruebergehend aendern.
+
+## Finanzen: Buchen beim Kauf, Klaeren, Kassensturz (seit 03.12.2026)
+
+- **Ziel Eriks:** Giro und Tagesgeld stimmen immer mit den Auszuegen, die GIVE-Card mit den Bildern aus der Karten-App.
+  Jede Buchung hat Kategorie und Angabe. Beim Vergleichen zuerst nach Doppelten suchen, bevor "fehlt auf dem Auszug" gilt.
+- **`core/buchen.ts` laeuft in der App UND auf dem Server** (ueber `planerKern.ts`). Nach Aenderungen
+  `node scripts/build-planer.mjs`.
+- **`external_ref` mit `auto:`** heisst: vom Kurzbefehl gebucht, noch nicht bestaetigt. Bestaetigt wird nur ueber
+  `bestaetigt()` (-> `auto-ok:`). Die Buchung zaehlt sofort im Stand mit.
+- **`POST planer/buchung`** braucht einen Zugang mit scope `buchung`; der kann nur Ausgaben eintragen, nichts lesen.
+  Apple meldet manchmal doppelt: gleiches Konto, gleicher Betrag, gleicher Laden zaehlt zwei Minuten lang einmal.
+  Unbekannter Kontoname -> Standardkonto mit Vermerk in der Notiz. Kein Betrag -> nur Mitteilung, keine Buchung.
+- **Kassensturz schreibt immer `account_checks`**, auch wenn es stimmt. Erst Ursache suchen (`core/kassensturz.ts`:
+  doppelt, Zahlendreher, vertauscht), Korrekturbuchung nur als letzter Ausweg.
+- **Der Abgleich haengt `*_json`-Spalten nie aneinander** (`mergeRows`). Das hatte `layout_prefs` unlesbar gemacht.
+- **Finanzuebersicht:** `klaeren`, `konten`, `monat` stehen immer oben, der Rest folgt der eigenen Reihenfolge.
+
+```
+npm run build:single && node tests/finanzen-e2e.mjs   # Ueberblick, Buchen, Klaeren, Kassensturz, Zugang
+```

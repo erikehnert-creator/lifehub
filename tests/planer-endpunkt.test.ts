@@ -18,7 +18,7 @@ const ABO = { endpoint: 'https://web.push.apple.com/mein', p256dh: 'x', auth: 'y
 /** Versteht nur die Abfragen, die der Endpunkt wirklich stellt. */
 function nachbau() {
   const T: Record<string, any[]> = {
-    import_tokens: [], tasks: [], calendar_events: [], settings: [], day_assignments: [], day_types: [], time_blocks: [],
+    import_tokens: [], accounts: [], categories: [], transactions: [], tasks: [], calendar_events: [], settings: [], day_assignments: [], day_types: [], time_blocks: [],
     push_abos: [], push_protokoll: [], planer_geheim: [{ name: 'cron', wert: CRON }],
   }
   const schluessel: Record<string, string[]> = { push_abos: ['endpoint'], push_protokoll: ['user_id', 'schluessel'], planer_geheim: ['name'] }
@@ -198,4 +198,78 @@ describe('Gerät an- und abmelden', () => {
 
 it('das Server-Bündel passt zum Quelltext (sonst: node scripts/build-planer.mjs)', () => {
   expect(readFileSync(ZIEL, 'utf8').replace(/\r\n/g, '\n')).toBe(baueKern())
+})
+
+describe('Kauf eintragen (Kurzbefehl)', () => {
+  const KAUF_TOKEN = 'TnVyRnVlckRlblRlc3RfQnVjaHVuZ3NadWdhbmdfMTIz'
+  const KAUF = { authorization: `Bearer ${KAUF_TOKEN}` }
+  async function laden(jetzt = '2026-12-09T17:02:00Z') {
+    const a = await aufbau(jetzt)
+    a.T.import_tokens.push({ user_id: ICH, token_hash: await tokenAbdruck(KAUF_TOKEN), scope: 'buchung', revoked_at: null, deleted_at: null })
+    a.T.accounts.push(
+      { id: 'giro', user_id: ICH, name: 'Girokonto', deleted_at: null }, { id: 'karte', user_id: ICH, name: 'GIVE-Card', deleted_at: null },
+      { id: 'fremd', user_id: FREMD, name: 'Fremdkonto', deleted_at: null })
+    a.T.categories.push({ id: 'essen', user_id: ICH, name: 'Lebensmittel', deleted_at: null })
+    a.T.settings.push({ user_id: ICH, key: 'default_account_id', value_json: '"giro"', deleted_at: null })
+    a.T.transactions.push({ id: 'alt', user_id: ICH, type: 'expense', merchant: 'Kaufland', category_id: 'essen', account_id: 'karte',
+      amount_cents: 999, booked_on: '2026-12-01', created_at: '2026-12-01T00:00:00Z', deleted_at: null, external_ref: null })
+    a.T.push_abos.push({ user_id: ICH, ...ABO })
+    return a
+  }
+  const neue = (a: any) => a.T.transactions.filter((t: any) => t.id !== 'alt')
+
+  it('bucht auf das genannte Konto, rät die Kategorie und meldet sich', async () => {
+    const a = await laden()
+    const r = await a.ruf('POST', 'buchung', KAUF, { betrag: '5,95 €', haendler: 'KAUFLAND MUSTERSTADT', konto: 'give-card' })
+    expect(r.rumpf).toMatchObject({ gebucht: true })
+    expect(neue(a)).toHaveLength(1)
+    expect(neue(a)[0]).toMatchObject({ user_id: ICH, type: 'expense', amount_cents: 595, account_id: 'karte', category_id: 'essen',
+      booked_on: '2026-12-09', status: 'booked', note: null, version: 1 })
+    expect(neue(a)[0].external_ref).toMatch(/^auto:/)
+    expect(a.gesendet[0][1]).toMatchObject({ titel: '5,95 € · KAUFLAND MUSTERSTADT', ziel: '#/finanzen/klaeren' })
+  })
+  it('trägt denselben Kauf nicht zweimal ein, einen zweiten später schon', async () => {
+    const a = await laden()
+    const kauf = { betrag: '5,95 €', haendler: 'Kaufland', konto: 'GIVE-Card' }
+    await a.ruf('POST', 'buchung', KAUF, kauf)
+    a.u.jetzt = () => new Date('2026-12-09T17:03:30Z')
+    expect((await a.ruf('POST', 'buchung', KAUF, kauf)).rumpf).toMatchObject({ schon: true })
+    expect(neue(a)).toHaveLength(1)
+    a.u.jetzt = () => new Date('2026-12-09T17:10:00Z')
+    await a.ruf('POST', 'buchung', KAUF, kauf)
+    expect(neue(a)).toHaveLength(2)
+  })
+  it('zwei gleichzeitige Meldungen ergeben eine Buchung', async () => {
+    const a = await laden()
+    const kauf = { betrag: 5.95, haendler: 'Kaufland', konto: 'GIVE-Card' }
+    await Promise.all([a.ruf('POST', 'buchung', KAUF, kauf), a.ruf('POST', 'buchung', KAUF, kauf)])
+    expect(neue(a)).toHaveLength(1)
+  })
+  it('nimmt bei unbekanntem Konto das Standardkonto und schreibt es dazu', async () => {
+    const a = await laden()
+    await a.ruf('POST', 'buchung', KAUF, { betrag: '3', haendler: 'Neu', konto: 'Fremdkonto' })
+    expect(neue(a)[0]).toMatchObject({ account_id: 'giro', category_id: null, note: 'Konto nicht erkannt („Fremdkonto“)' })
+  })
+  it('bucht ohne Betrag nichts, sagt aber Bescheid', async () => {
+    const a = await laden()
+    expect((await a.ruf('POST', 'buchung', KAUF, { betrag: '', haendler: 'Kaufland' })).rumpf).toMatchObject({ gebucht: false })
+    expect(neue(a)).toHaveLength(0)
+    expect(a.gesendet[0][1].text).toContain('Betrag fehlt')
+  })
+  it('nimmt den Zugang auch im Rumpf, aber keinen fremden und keinen vom Widget', async () => {
+    const a = await laden()
+    const kauf = { betrag: '5', haendler: 'X', konto: 'Girokonto' }
+    expect((await a.ruf('POST', 'buchung', {}, { ...kauf, zugang: KAUF_TOKEN })).status).toBe(200)
+    expect((await a.ruf('POST', 'buchung', WIDGET, kauf)).status).toBe(401)
+    expect((await a.ruf('POST', 'buchung', {}, kauf)).status).toBe(401)
+    expect((await a.ruf('GET', 'heute', KAUF)).status).toBe(401)
+    a.T.import_tokens.forEach((t) => { t.revoked_at = '2026-12-09' })
+    expect((await a.ruf('POST', 'buchung', KAUF, kauf)).status).toBe(401)
+  })
+  it('bleibt gebucht, wenn die Mitteilung scheitert', async () => {
+    const a = await laden()
+    a.u.sende = async () => { throw new Error('weg') }
+    expect((await a.ruf('POST', 'buchung', KAUF, { betrag: '5', haendler: 'X', konto: 'Girokonto' })).status).toBe(200)
+    expect(neue(a)).toHaveLength(1)
+  })
 })

@@ -10,6 +10,7 @@ import { ERINNERUNG_STANDARD, type ErinnerungsRegeln } from '../../core/erinneru
 import { resolvedSyncUrl } from '../../sync/config'
 import { ausschalten, einschalten, lage, probe, type Lage } from '../../sync/planer'
 import { erzeugeToken, tokenAbdruck } from '../../../supabase/functions/_shared/importToken'
+import { BuchenKarte } from './buchenkarte'
 import widgetSkript from '../../widget/lifehubWidget.js?raw'
 
 const LAGE_TEXT: Record<Lage, string> = {
@@ -22,7 +23,7 @@ const LAGE_TEXT: Record<Lage, string> = {
 }
 
 export function MitteilungenTab() {
-  return <div className="stapel"><GeraetKarte /><RegelnKarte /><WidgetKarte /></div>
+  return <div className="stapel"><GeraetKarte /><RegelnKarte /><BuchenKarte /><WidgetKarte /></div>
 }
 
 function GeraetKarte() {

@@ -7,6 +7,7 @@
  *   POST /abo/test        Probemitteilung (Anmeldung)
  *   GET  /heute           Tagesplan fürs Widget (Widget-Zugang)
  *   POST /erledigt        Aufgabe abhaken (Widget-Zugang)
+ *   POST /buchung         Kauf eintragen (Buchungs-Zugang, Kurzbefehl am iPhone)
  *   POST /cron            fällige Erinnerungen verschicken (Serverschlüssel)
  *
  * Frei von Deno-Aufrufen, damit `tests/planer-endpunkt.test.ts` sie laden
@@ -14,10 +15,11 @@
  * erinnert, rechnet kern.generated.ts – derselbe Code wie in der App.
  */
 import { siehtWieTokenAus, tokenAbdruck } from '../_shared/importToken.ts'
+import { stableId } from '../_shared/stabileId.ts'
 import { erlaubterDienst, type PushAbo } from '../_shared/webpush.ts'
 import {
-  ERINNERUNG_STANDARD, addDays, demnaechst, dringlichkeit, erinnerungenFuer, formatDay, jetztFaellig,
-  losfahrenUm, offeneAnzahl, progressPatch, tagesplan, toggleTaskPatch, wanduhrBerlin, weekdayLong,
+  AUTO, ERINNERUNG_STANDARD, addDays, betragAusText, demnaechst, dringlichkeit, erinnerungenFuer, formatDay, jetztFaellig,
+  haendlerKern, losfahrenUm, offeneAnzahl, progressPatch, tagesplan, toggleTaskPatch, vorschlagFuer, wanduhrBerlin, weekdayLong,
 } from './kern.generated.ts'
 
 export type Datenbank = (pfad: string, init?: { method?: string; body?: string; prefer?: string }) => Promise<any>
@@ -44,12 +46,12 @@ const OK = (rumpf: Record<string, unknown>): Antwort => ({ status: 200, rumpf })
 const FEHLER = (status: number, fehler: string): Antwort => ({ status, rumpf: { fehler } })
 const q = encodeURIComponent
 
-/** Wem ein Widget-Zugang gehört. Widerrufen, gelöscht oder für etwas anderes: null. */
-async function widgetBesitzer(db: Datenbank, auth: string): Promise<string | null> {
+/** Wem ein Zugang gehört. Widerrufen, gelöscht oder für etwas anderes: null. */
+async function zugangBesitzer(db: Datenbank, auth: string, scope: 'planer' | 'buchung'): Promise<string | null> {
   const token = auth.replace(/^Bearer\s+/i, '').trim()
   if (!siehtWieTokenAus(token)) return null
   const t = await db(`import_tokens?token_hash=eq.${q(await tokenAbdruck(token))}`
-    + '&revoked_at=is.null&deleted_at=is.null&scope=eq.planer&select=user_id&limit=1')
+    + `&revoked_at=is.null&deleted_at=is.null&scope=eq.${scope}&select=user_id&limit=1`)
   return t?.[0]?.user_id ?? null
 }
 
@@ -127,6 +129,70 @@ export async function hakeAb(db: Datenbank, user: string, id: string, jetzt: Dat
   return FEHLER(409, 'Die Aufgabe wurde gerade woanders geändert')
 }
 
+const kurz = (x: unknown) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+const euro = (c: number) => `${Math.floor(c / 100)},${String(c % 100).padStart(2, '0')} €`
+
+/** An alle Geräte. Geht etwas schief, ist trotzdem gebucht – die Mitteilung ist Zugabe. */
+async function melde(u: Umgebung, user: string, nutzlast: unknown): Promise<void> {
+  try {
+    const abos: PushAbo[] = await u.db(`push_abos?user_id=eq.${user}&select=endpoint,p256dh,auth`)
+    for (const abo of abos) await u.sende(abo, nutzlast).catch(() => 0)
+  } catch (e) { u.fehlerProtokoll?.(`Mitteilung: ${String(e).slice(0, 200)}`) }
+}
+
+/**
+ * Einen Kauf eintragen. Kommt vom Kurzbefehl, also ungeprüft: Die Buchung trägt
+ * `auto:` und steht in der App unter „Klären", bis sie bestätigt ist. Apple
+ * meldet denselben Kauf manchmal zweimal – zwei Minuten lang zählt er einmal.
+ */
+export async function buche(u: Umgebung, user: string, r: any, jetzt: Date): Promise<Antwort> {
+  const haendler = kurz(r?.haendler)
+  const cents = betragAusText(r?.betrag)
+  if (!cents || cents > 1_000_000) {
+    await melde(u, user, {
+      titel: haendler ? `Kauf bei ${haendler}` : 'Kauf erkannt',
+      text: 'Der Betrag fehlt. Tippen und selbst eintragen.', ziel: '#/finanzen/buchungen', kennung: 'kauf',
+    })
+    return OK({ gebucht: false, text: 'Der Betrag fehlt. Bitte in LifeHub eintragen.' })
+  }
+  const [konten, einst, alte, kategorien] = await Promise.all([
+    u.db(`accounts?user_id=eq.${user}&deleted_at=is.null&select=id,name,type,is_active&order=sort_order`),
+    u.db(`settings?user_id=eq.${user}&key=eq.default_account_id&deleted_at=is.null&select=value_json&limit=1`),
+    u.db(`transactions?user_id=eq.${user}&deleted_at=is.null&type=eq.expense`
+      + '&select=id,type,merchant,category_id,account_id,amount_cents,booked_on,created_at,deleted_at,external_ref&order=booked_on.desc&limit=600'),
+    u.db(`categories?user_id=eq.${user}&deleted_at=is.null&select=id,name`),
+  ])
+  const gesucht = kurz(r?.konto).toLowerCase()
+  const genannt = konten.find((k: any) => k.name.toLowerCase() === gesucht)
+  let standard: string | null = null
+  try { standard = JSON.parse(einst?.[0]?.value_json ?? 'null') } catch { /* keins */ }
+  const konto = genannt ?? konten.find((k: any) => k.id === standard) ?? konten[0]
+  if (!konto) return FEHLER(409, 'kein_konto')
+
+  const iso = jetzt.toISOString()
+  const seit = new Date(jetzt.getTime() - 120_000).toISOString()
+  const schonDa = alte.find((t: any) => t.external_ref?.startsWith('auto') && t.account_id === konto.id
+    && t.amount_cents === cents && t.created_at >= seit && haendlerKern(t.merchant) === haendlerKern(haendler))
+  if (schonDa) return OK({ gebucht: true, schon: true, text: `${euro(cents)} steht schon in LifeHub.` })
+
+  const kategorie = vorschlagFuer(haendler, 'expense', alte)?.category_id ?? null
+  const id = stableId('auto_buchung', user, konto.id, cents, haendlerKern(haendler), iso.slice(0, 16))
+  const neu = await u.db('transactions', {
+    method: 'POST', prefer: 'resolution=ignore-duplicates,return=representation',
+    body: JSON.stringify({
+      user_id: user, id, type: 'expense', booked_on: wanduhrBerlin(jetzt).slice(0, 10), amount_cents: cents, currency: 'EUR',
+      account_id: konto.id, category_id: kategorie, merchant: haendler || null, description: kurz(r?.wofuer) || null,
+      note: genannt ? null : `Konto nicht erkannt${gesucht ? ` („${kurz(r.konto)}“)` : ''}`,
+      status: 'booked', external_ref: `${AUTO}${id}`, created_at: iso, updated_at: iso, version: 1, last_device_id: 'kurzbefehl',
+    }),
+  })
+  if (!neu?.length) return OK({ gebucht: true, schon: true, text: `${euro(cents)} steht schon in LifeHub.` })
+  const name = kategorien.find((k: any) => k.id === kategorie)?.name ?? 'ohne Kategorie'
+  const text = `${konto.name} · ${name}. Tippen zum Prüfen.`
+  await melde(u, user, { titel: `${euro(cents)}${haendler ? ` · ${haendler}` : ''}`, text, ziel: '#/finanzen/klaeren', kennung: id })
+  return OK({ gebucht: true, text: `${euro(cents)} gebucht: ${konto.name}, ${name}` })
+}
+
 /** Alle fälligen Erinnerungen verschicken. Läuft alle fünf Minuten. */
 export async function verschickeFaellige(u: Umgebung): Promise<{ verschickt: number; fehlgeschlagen: number }> {
   const jetzt = wanduhrBerlin(u.jetzt?.() ?? new Date())
@@ -197,12 +263,19 @@ export async function verarbeite(a: Anfrage, u: Umgebung): Promise<Antwort> {
     }
 
     if (weg === 'GET heute' || weg === 'POST erledigt') {
-      const user = await widgetBesitzer(u.db, a.kopf('authorization'))
+      const user = await zugangBesitzer(u.db, a.kopf('authorization'), 'planer')
       if (!user) return FEHLER(401, 'Zugang ungueltig')
       if (weg === 'GET heute') return OK(await heute(u.db, user, jetzt))
       const id = (await json())?.id
       if (typeof id !== 'string' || !id || id.length > 100) return FEHLER(400, 'id fehlt')
       return await hakeAb(u.db, user, id, jetzt)
+    }
+
+    if (weg === 'POST buchung') {
+      const r = await json()
+      const user = await zugangBesitzer(u.db, a.kopf('authorization') || String(r?.zugang ?? ''), 'buchung')
+      if (!user) return FEHLER(401, 'Zugang ungueltig')
+      return await buche(u, user, r, jetzt)
     }
 
     if (!['GET schluessel', 'POST abo', 'POST abo/loeschen', 'POST abo/test'].includes(weg)) {

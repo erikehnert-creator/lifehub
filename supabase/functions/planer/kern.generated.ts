@@ -483,13 +483,48 @@ function offeneAnzahl(p) {
 function demnaechst(events, today, tage = 14) {
   return vorkommenIn(events, addDays(today, 1), addDays(today, tage)).filter((v) => !v.teil || v.teil.nr === 1);
 }
+
+// src/core/buchen.ts
+var AUTO = "auto:";
+function haendlerKern(name) {
+  const worte = (name ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2);
+  return worte[0] ?? "";
+}
+function betragAusText(x) {
+  const roh = String(x ?? "").replace(/[^\d.,]/g, "");
+  if (!/\d/.test(roh)) return null;
+  const i = Math.max(roh.lastIndexOf(","), roh.lastIndexOf("."));
+  const cent = i >= 0 && roh.length - i - 1 <= 2;
+  const ganz = (cent ? roh.slice(0, i) : roh).replace(/\D/g, "") || "0";
+  const rest = cent ? roh.slice(i + 1).padEnd(2, "0") : "00";
+  const c = Number(ganz) * 100 + Number(rest);
+  return Number.isSafeInteger(c) && c > 0 ? c : null;
+}
+function vorschlagFuer(haendler, type, txs) {
+  const kern = haendlerKern(haendler);
+  if (!kern) return null;
+  const gleich = txs.filter((t) => !t.deleted_at && t.type === type && haendlerKern(t.merchant) === kern);
+  if (!gleich.length) return null;
+  const meist = (werte) => {
+    const z = /* @__PURE__ */ new Map();
+    for (const w of werte) z.set(w, (z.get(w) ?? 0) + 1);
+    return [...z].sort((a, b) => b[1] - a[1])[0]?.[0];
+  };
+  return {
+    category_id: meist(gleich.map((t) => t.category_id).filter((c) => !!c)) ?? null,
+    account_id: meist(gleich.map((t) => t.account_id))
+  };
+}
 export {
+  AUTO,
   ERINNERUNG_STANDARD,
   addDays,
+  betragAusText,
   demnaechst,
   dringlichkeit,
   erinnerungenFuer,
   formatDay,
+  haendlerKern,
   jetztFaellig,
   losfahrenUm,
   offeneAnzahl,
@@ -497,6 +532,7 @@ export {
   relativeDay,
   tagesplan,
   toggleTaskPatch,
+  vorschlagFuer,
   wanduhrBerlin,
   weekdayLong,
   weekdayShort

@@ -6,7 +6,7 @@ import { Card, Modal, Empty } from '../../ui/components'
 import { AttachmentBadge } from '../../ui/attachments'
 import { useData } from '../../state/store'
 import { formatMoney } from '../../core/money'
-import { formatDay, formatMonth } from '../../core/dates'
+import { formatDay, formatMonth, monthEnd, monthStart } from '../../core/dates'
 import type { Transaction } from '../../core/types'
 import { TransactionForm } from '../QuickAdd'
 
@@ -14,17 +14,18 @@ import { TransactionForm } from '../QuickAdd'
 
 export function TransactionsTab({ openQuickAdd, params }: { openQuickAdd: (kind?: any) => void; params: Record<string, string> }) {
   const data = useData()
+  const monat = /^\d{4}-\d{2}$/.test(params.monat ?? '') ? params.monat : null
   const [query, setQuery] = useState('')
   // Von einem Finanztag-Punkt aus („12 Buchungen kategorisieren", „größere
   // Ausgaben prüfen") soll die Liste schon gefiltert ankommen, statt dass man
   // sich die gemeinten Buchungen von Hand wieder zusammensucht.
   const [type, setType] = useState<'all' | 'income' | 'expense' | 'transfer'>(
-    () => (params.uncategorised || params.minAmount ? 'expense' : 'all'),
+    () => (params.art === 'income' || params.art === 'expense' ? params.art : params.uncategorised || params.minAmount ? 'expense' : 'all'),
   )
-  const [categoryId, setCategoryId] = useState<string>(() => (params.uncategorised ? '__none__' : ''))
-  const [accountId, setAccountId] = useState<string>('')
-  const [from, setFrom] = useState(() => params.since ?? '')
-  const [to, setTo] = useState('')
+  const [categoryId, setCategoryId] = useState<string>(() => (params.uncategorised ? '__none__' : params.kategorie ?? ''))
+  const [accountId, setAccountId] = useState<string>(params.konto ?? '')
+  const [from, setFrom] = useState(() => params.since ?? (monat ? monthStart(monat) : ''))
+  const [to, setTo] = useState(() => (monat ? monthEnd(monat) : ''))
   const [minAmount, setMinAmount] = useState<number | null>(() => (params.minAmount ? Number(params.minAmount) : null))
   const [editing, setEditing] = useState<Transaction | null>(null)
   const [limit, setLimit] = useState(80)
@@ -54,6 +55,32 @@ export function TransactionsTab({ openQuickAdd, params }: { openQuickAdd: (kind?
     })
   }, [data.transactions, query, type, categoryId, accountId, from, to, minAmount, catById])
 
+  const jeMonat = useMemo(() => {
+    const z = new Map<string, { ein: number; aus: number }>()
+    for (const t of filtered) {
+      if (t.status === 'planned' || t.status === 'void' || t.type === 'transfer') continue
+      const k = t.booked_on.slice(0, 7)
+      const s = z.get(k) ?? { ein: 0, aus: 0 }
+      if (t.type === 'income') s.ein += t.amount_cents
+      else s.aus += t.amount_cents
+      z.set(k, s)
+    }
+    return z
+  }, [filtered])
+  const monatsKopf = (k: string) => {
+    const s = jeMonat.get(k)
+    return (
+      <div className="liste-gruppe mit-summe">
+        <span>{formatMonth(k)}</span>
+        {s && (
+          <span className="liste-summe">
+            {s.ein > 0 && <span className="up">+{formatMoney(s.ein)}</span>}
+            {s.aus > 0 && <span>−{formatMoney(s.aus)}</span>}
+          </span>
+        )}
+      </div>
+    )
+  }
   const sum = filtered.reduce((s, t) => s + (t.type === 'income' ? t.amount_cents : t.type === 'expense' ? -t.amount_cents : 0), 0)
 
   return (
@@ -115,7 +142,7 @@ export function TransactionsTab({ openQuickAdd, params }: { openQuickAdd: (kind?
               const neuerMonat = i === 0 || liste[i - 1].booked_on.slice(0, 7) !== t.booked_on.slice(0, 7)
               return (
                 <React.Fragment key={t.id}>
-                {neuerMonat && <div className="liste-gruppe">{formatMonth(t.booked_on.slice(0, 7))}</div>}
+                {neuerMonat && monatsKopf(t.booked_on.slice(0, 7))}
                 <button className="list-row" onClick={() => setEditing(t)}>
                   <span className="avatar" style={{ background: (cat?.color ?? 'var(--surface-3)') + '', color: '#fff' }}>
                     {t.type === 'transfer' ? '🔁' : cat?.icon ?? (t.type === 'income' ? '💰' : '💸')}
